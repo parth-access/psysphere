@@ -13,6 +13,7 @@ import { blockedFor, hit, waitText } from "@/server/security/rateLimit";
 import { stepTimer } from "@/server/stepTimer";
 import { createMaterialUploadTicket, deleteMaterialFile, readStoredMaterial } from "@/src/domains/materials/storage";
 import { MATERIAL_TYPES, MAX_MATERIAL_BYTES, materialTypeOf } from "@/src/domains/materials/limits";
+import { getFolder } from "@/src/domains/materials/folders";
 
 const schema = z.object({
   title: z.string().trim().min(2).max(150),
@@ -31,11 +32,19 @@ async function mayShareWith(me: { id: string; role: string }, batchId: string | 
   return batchId ? canManageBatch(me, batchId) : me.role === "admin";
 }
 
+/** Where a file goes: a folder decides the batch itself, otherwise the form's choice does. Null when the folder is gone. */
+async function placeFor(folderId: string | undefined, batchId: string | null) {
+  if (!folderId) return { batchId, folderId: null };
+  const folder = await getFolder(folderId);
+  return folder ? { batchId: folder.batchId, folderId: folder.id } : null;
+}
+
 const uploadRequest = z.object({
   batchId: z.string().uuid().or(z.literal("all")),
   fileName: z.string().min(1).max(500),
   type: z.string().max(200),
   bytes: z.number().int().positive(),
+  folderId: z.string().uuid().optional(),
 });
 
 /** Checks the person may share here, and only then hands out a ticket for a path the server chose. */
@@ -46,7 +55,9 @@ export async function prepareMaterialUploadAction(request: z.infer<typeof upload
   const parsed = uploadRequest.safeParse(request);
   if (!parsed.success) return { error: "Choose a file." };
   const { fileName, bytes } = parsed.data;
-  const batchId = parsed.data.batchId === "all" ? null : parsed.data.batchId;
+  const place = await placeFor(parsed.data.folderId, parsed.data.batchId === "all" ? null : parsed.data.batchId);
+  if (!place) return { error: "That folder has been deleted." };
+  const { batchId } = place;
 
   if (!(await mayShareWith(me, batchId))) return { error: "You can only share with your own batches." };
   if (bytes > MAX_MATERIAL_BYTES) return { error: TOO_BIG };
@@ -73,10 +84,13 @@ export async function saveMaterialAction(_prev: MaterialFormState, formData: For
   const values = { title: String(formData.get("title") ?? ""), description: String(formData.get("description") ?? ""), batchId: String(formData.get("batchId") ?? "") };
   const parsed = schema.safeParse(values);
   const path = String(formData.get("filePath") ?? "");
-  const batchId = parsed.success && parsed.data.batchId !== "all" ? parsed.data.batchId : null;
   if (!parsed.success) {
     return { error: "Add a title of at least 2 characters.", values };
   }
+  const folderId = z.string().uuid().safeParse(formData.get("folderId"));
+  const place = await placeFor(folderId.success ? folderId.data : undefined, parsed.data.batchId !== "all" ? parsed.data.batchId : null);
+  if (!place) return { error: "That folder has been deleted.", values };
+  const { batchId } = place;
   if (!(await mayShareWith(me, batchId))) return { error: "You can only share with your own batches.", values };
 
   const folder = folderFor(batchId);
@@ -94,6 +108,7 @@ export async function saveMaterialAction(_prev: MaterialFormState, formData: For
 
   await db.insert(studyMaterials).values({
     batchId,
+    folderId: place.folderId,
     title: parsed.data.title,
     description: parsed.data.description,
     storagePath: path,
@@ -103,8 +118,8 @@ export async function saveMaterialAction(_prev: MaterialFormState, formData: For
     uploadedBy: me.id,
   });
   step("save record");
-  revalidatePath("/dashboard/materials");
-  redirect("/dashboard/materials?uploaded=1");
+  revalidatePath("/dashboard/materials", "layout");
+  redirect(place.folderId ? `/dashboard/materials/folders/${place.folderId}?uploaded=1` : "/dashboard/materials?uploaded=1");
 }
 
 export async function deleteMaterialAction(formData: FormData) {
@@ -115,5 +130,5 @@ export async function deleteMaterialAction(formData: FormData) {
   if (m.batchId ? !(await canManageBatch(me, m.batchId)) : me.role !== "admin") throw new Error("Not allowed");
   await deleteMaterialFile(m.storagePath);
   await db.delete(studyMaterials).where(eq(studyMaterials.id, id));
-  revalidatePath("/dashboard/materials");
+  revalidatePath("/dashboard/materials", "layout");
 }

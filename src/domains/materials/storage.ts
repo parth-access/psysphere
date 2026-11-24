@@ -46,3 +46,12 @@ export async function deleteMaterialFile(path: string) {
   const admin = createAdminClient();
   await admin.storage.from(MATERIALS_BUCKET).remove([path]);
 }
+
+/** Storage removes up to 1,000 files per request. */
+export async function deleteMaterialFiles(paths: string[]) {
+  const admin = createAdminClient();
+  for (let i = 0; i < paths.length; i += 1000) {
+    const { error } = await admin.storage.from(MATERIALS_BUCKET).remove(paths.slice(i, i + 1000));
+    if (error) throw new Error(`Could not delete stored files: ${error.message}`);
+  }
+}

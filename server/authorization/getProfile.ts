@@ -4,11 +4,14 @@ import { profiles } from "../../db/schema";
 import { eq } from "drizzle-orm";
 import { cache } from "react";
 
-/** The logged-in Supabase user for this request, or null. */
+/**
+ * The logged-in user for this request, or null. The token's signature is checked locally, so this costs no
+ * round trip to Supabase. A switched-off account is still caught, by the profile's isActive check.
+ */
 export const getSessionUser = cache(async () => {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  return user;
+  const { data } = await supabase.auth.getClaims();
+  return data?.claims ? { id: data.claims.sub, email: data.claims.email } : null;
 });
 
 export const getProfile = cache(async () => {

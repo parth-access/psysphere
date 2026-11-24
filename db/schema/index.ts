@@ -32,6 +32,7 @@ export * from "./academic/attendance";
 export * from "./academic/assignments";
 export * from "./academic/assignmentAttempts";
 export * from "./academic/evaluations";
+export * from "./academic/materialFolders";
 export * from "./academic/studyMaterials";
 export * from "./academic/meetPresence";
 

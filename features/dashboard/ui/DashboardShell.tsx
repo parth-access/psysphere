@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Users,
@@ -54,6 +54,7 @@ const NAV_ITEMS = [
 
 function SidebarContent({ profile, onNavigate }: { profile: Profile; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const router = useRouter();
   const role = profile?.role || "student";
   const items = NAV_ITEMS.filter((i) => i.roles.includes(role));
 
@@ -72,6 +73,12 @@ function SidebarContent({ profile, onNavigate }: { profile: Profile; onNavigate?
             <Link
               key={item.href}
               href={item.href}
+              // Every page here renders on the server, so prefetching all of them on each visit cost up to 17 server
+              // renders. They load when someone points at or touches a link instead, which still feels instant.
+              prefetch={false}
+              onMouseEnter={() => router.prefetch(item.href)}
+              onFocus={() => router.prefetch(item.href)}
+              onTouchStart={() => router.prefetch(item.href)}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={`flex min-h-11 items-center gap-3 rounded-full px-4 text-[15px] font-semibold transition-colors ${

@@ -14,7 +14,16 @@ const input = "w-full min-h-11 px-4 border border-line rounded-xl text-sm bg-whi
 const label = "text-xs font-semibold text-ink-500 uppercase tracking-wider block mb-1";
 
 /** The browser sends the file straight to storage, because Vercel refuses request bodies over 4.5 MB. Then only the details go to the server. */
-export function MaterialForm({ batches, canShareWithAll }: { batches: { id: string; name: string }[]; canShareWithAll: boolean }) {
+export function MaterialForm({
+  batches,
+  canShareWithAll,
+  folder,
+}: {
+  batches: { id: string; name: string }[];
+  canShareWithAll: boolean;
+  /** Inside a folder the file goes there and takes the folder's batch, so there's no batch to choose. */
+  folder?: { id: string; batchId: string };
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [percent, setPercent] = useState<number | null>(null);
@@ -25,7 +34,7 @@ export function MaterialForm({ batches, canShareWithAll }: { batches: { id: stri
     if (file.size > MAX_MATERIAL_BYTES) return { error: "Files must be under 20 MB.", values };
     let saved = false;
     try {
-      const ticket = await prepareMaterialUploadAction({ batchId: values.batchId, fileName: file.name, type: file.type, bytes: file.size });
+      const ticket = await prepareMaterialUploadAction({ batchId: values.batchId, fileName: file.name, type: file.type, bytes: file.size, folderId: folder?.id });
       if ("error" in ticket) return { error: ticket.error, values };
       setPercent(0);
       try {
@@ -61,13 +70,20 @@ export function MaterialForm({ batches, canShareWithAll }: { batches: { id: stri
         <label htmlFor="description" className={label}>Note (optional)</label>
         <input id="description" name="description" maxLength={1000} defaultValue={state.values?.description} className={input} />
       </div>
-      <div>
-        <label htmlFor="batchId" className={label}>Share with</label>
-        <select id="batchId" name="batchId" defaultValue={state.values?.batchId} className={input}>
-          {canShareWithAll && <option value="all">All batches</option>}
-          {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
-      </div>
+      {folder ? (
+        <>
+          <input type="hidden" name="folderId" value={folder.id} />
+          <input type="hidden" name="batchId" value={folder.batchId} />
+        </>
+      ) : (
+        <div>
+          <label htmlFor="batchId" className={label}>Share with</label>
+          <select id="batchId" name="batchId" defaultValue={state.values?.batchId} className={input}>
+            {canShareWithAll && <option value="all">All batches</option>}
+            {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </div>
+      )}
       <div>
         <label htmlFor="file" className={label}>File (PDF, image, Word, PowerPoint · max {formatBytes(MAX_MATERIAL_BYTES)})</label>
         {/* No name, so the file itself is never sent to the server with the form. */}

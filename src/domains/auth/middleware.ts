@@ -15,6 +15,15 @@ export async function updateSession(request: NextRequest) {
     return response;
   }
 
+  // Without a login cookie there's no session to check or refresh, so visitors skip the auth work entirely.
+  const hasSession = request.cookies.getAll().some((c) => c.name.startsWith("sb-") && c.name.includes("-auth-token"));
+  if (!hasSession) {
+    if (!request.nextUrl.pathname.startsWith("/dashboard")) return response;
+    const url = request.nextUrl.clone();
+    url.pathname = "/sign-in";
+    return NextResponse.redirect(url);
+  }
+
   const supabase = createServerClient(
     supabaseUrl,
     supabaseKey,
@@ -38,10 +47,10 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // This will refresh the session if expired
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Verifies the login token's signature here instead of asking Supabase on every request, and refreshes it if expired.
+  // (It falls back to asking Supabase if the token isn't signed with one of the project's published keys.)
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims ?? null;
 
   const isDashboardRoute = request.nextUrl.pathname.startsWith("/dashboard");
   const isSignInRoute = request.nextUrl.pathname === "/sign-in";

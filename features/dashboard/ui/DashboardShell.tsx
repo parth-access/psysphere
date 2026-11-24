@@ -94,7 +94,7 @@ function SidebarContent({ profile, onNavigate }: { profile: Profile; onNavigate?
 
       {profile && (
         <div className="flex items-center gap-3 rounded-[20px] bg-paper/5 p-3">
-          <Link href="/dashboard/profile" onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3 rounded-full hover:text-paper" aria-label="Your profile">
+          <Link href="/dashboard/profile" prefetch={false} onMouseEnter={() => router.prefetch("/dashboard/profile")} onFocus={() => router.prefetch("/dashboard/profile")} onTouchStart={() => router.prefetch("/dashboard/profile")} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3 rounded-full hover:text-paper" aria-label="Your profile">
             <Avatar id={profile.id} photo={profile.avatarUrl} name={profile.fullName} size={36} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold text-paper">{profile.fullName}</span>

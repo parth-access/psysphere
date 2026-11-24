@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { materialFolders } from "@/db/schema/academic/materialFolders";
 import { studyMaterials } from "@/db/schema/academic/studyMaterials";
@@ -36,11 +36,17 @@ export async function folderTreeIds(id: string) {
   return [...rows].map((r) => r.id);
 }
 
-/** Everything below a folder, at any depth, so deleting it can say exactly what goes with it. */
+/** Everything below a folder, at any depth, so deleting it can say exactly what goes with it. One round trip. */
 export async function folderTreeTotals(id: string) {
-  const ids = await folderTreeIds(id);
-  const [files] = await db.select({ n: count() }).from(studyMaterials).where(inArray(studyMaterials.folderId, ids));
-  return { folders: ids.length - 1, files: files?.n ?? 0 };
+  const [row] = await db.execute<{ folders: number; files: number }>(sql`
+    with recursive down as (
+      select id from material_folders where id = ${id}
+      union all
+      select f.id from material_folders f join down on f.parent_id = down.id
+    )
+    select (select count(*)::int - 1 from down) as folders,
+           (select count(*)::int from study_materials where folder_id in (select id from down)) as files`);
+  return { folders: Number(row?.folders ?? 0), files: Number(row?.files ?? 0) };
 }
 
 export async function siblingNames(batchId: string, parentId: string | null, exceptId?: string) {
@@ -61,20 +67,17 @@ export async function folderCards(where: { parentId: string } | { batchIds: stri
         : where.batchIds.length
           ? and(isNull(materialFolders.parentId), inArray(materialFolders.batchId, where.batchIds))
           : sql`false`;
-  const folders = await db
-    .select({ id: materialFolders.id, name: materialFolders.name, batchName: batches.name })
+  // The counts come from subqueries in the same statement, so the cards cost one round trip.
+  return db
+    .select({
+      id: materialFolders.id,
+      name: materialFolders.name,
+      batchName: batches.name,
+      folders: sql<number>`(select count(*)::int from material_folders sub where sub.parent_id = ${materialFolders.id})`.mapWith(Number),
+      files: sql<number>`(select count(*)::int from ${studyMaterials} where ${studyMaterials.folderId} = ${materialFolders.id})`.mapWith(Number),
+    })
     .from(materialFolders)
     .innerJoin(batches, eq(batches.id, materialFolders.batchId))
     .where(filter)
     .orderBy(sql`lower(${materialFolders.name})`);
-  if (folders.length === 0) return [];
-
-  const ids = folders.map((f) => f.id);
-  const [subfolders, files] = await Promise.all([
-    db.select({ id: materialFolders.parentId, n: count() }).from(materialFolders).where(inArray(materialFolders.parentId, ids)).groupBy(materialFolders.parentId),
-    db.select({ id: studyMaterials.folderId, n: count() }).from(studyMaterials).where(inArray(studyMaterials.folderId, ids)).groupBy(studyMaterials.folderId),
-  ]);
-  const subCount = new Map(subfolders.map((r) => [r.id, r.n]));
-  const fileCount = new Map(files.map((r) => [r.id, r.n]));
-  return folders.map((f) => ({ ...f, folders: subCount.get(f.id) ?? 0, files: fileCount.get(f.id) ?? 0 }));
 }

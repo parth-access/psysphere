@@ -12,6 +12,9 @@ import { attendance } from "@/db/schema/academic/attendance";
 import { assignmentAttempts } from "@/db/schema/academic/assignmentAttempts";
 import { StudentTodaysFocus } from "@/features/dashboard/ui/StudentTodaysFocus";
 import { StudentTestsPanel } from "@/features/tests/ui/StudentTestsPanel";
+import { LiveQuizBanner } from "@/features/quizzes/ui/LiveQuizBanner";
+import { AutoRefresh } from "@/features/dashboard/ui/AutoRefresh";
+import { openQuizzesFor } from "@/src/domains/quizzes/service";
 import { 
   Calendar, 
   Clock, 
@@ -37,70 +40,41 @@ export default async function StudentDashboardPage() {
   const profile = await enforcePageRole([ROLES.STUDENT, ROLES.ADMIN]);
   
   // 1. Find Student Profile
-  const [studentProfile] = await db
-    .select()
-    .from(studentProfiles)
-    .where(eq(studentProfiles.profileId, profile.id));
-
-  let batchInfo: any = null;
-  let allSessions: any[] = [];
-  let studentAssignments: any[] = [];
-  let studentAttendance: any[] = [];
-  let studentAttempts: any[] = [];
-
-  if (studentProfile) {
-    // Fetch student attendance records
-    studentAttendance = await db
-      .select()
-      .from(attendance)
-      .where(eq(attendance.studentProfileId, profile.id));
-
-    // Fetch student assignment attempts
-    studentAttempts = await db
-      .select()
-      .from(assignmentAttempts)
-      .where(eq(assignmentAttempts.studentProfileId, profile.id));
-
-    // 2. Find Active Enrollment
-    const [enrollment] = await db
-      .select()
+  // Round 1: everything that only needs the student's id, together.
+  const [[studentProfile], attendanceRows, attemptRows, [enrolled]] = await Promise.all([
+    db.select().from(studentProfiles).where(eq(studentProfiles.profileId, profile.id)),
+    db.select().from(attendance).where(eq(attendance.studentProfileId, profile.id)),
+    db.select().from(assignmentAttempts).where(eq(assignmentAttempts.studentProfileId, profile.id)),
+    // The active enrollment's batch with its teacher, in one query.
+    db
+      .select({
+        id: batches.id,
+        name: batches.name,
+        classLevel: batches.classLevel,
+        academicYear: batches.academicYear,
+        schedule: batches.schedule,
+        isActive: batches.isActive,
+        teacherName: profiles.fullName,
+      })
       .from(enrollments)
-      .where(and(eq(enrollments.studentProfileId, profile.id), eq(enrollments.status, "active")));
+      .innerJoin(batches, eq(batches.id, enrollments.batchId))
+      .leftJoin(profiles, eq(batches.teacherId, profiles.id))
+      .where(and(eq(enrollments.studentProfileId, profile.id), eq(enrollments.status, "active")))
+      .limit(1),
+  ]);
 
-    if (enrollment) {
-      // 3. Find Batch & Join with Teacher Profile
-      const [batch] = await db
-        .select({
-          id: batches.id,
-          name: batches.name,
-          classLevel: batches.classLevel,
-          academicYear: batches.academicYear,
-          schedule: batches.schedule,
-          isActive: batches.isActive,
-          teacherName: profiles.fullName,
-        })
-        .from(batches)
-        .leftJoin(profiles, eq(batches.teacherId, profiles.id))
-        .where(eq(batches.id, enrollment.batchId));
-      batchInfo = batch;
+  const batchInfo: any = studentProfile ? enrolled ?? null : null;
+  const studentAttendance: any[] = studentProfile ? attendanceRows : [];
+  const studentAttempts: any[] = studentProfile ? attemptRows : [];
 
-      if (batch) {
-        // 4. Find ALL Scheduled and Scheduled-history Classes for this Batch
-        allSessions = await db
-          .select()
-          .from(classSessions)
-          .where(eq(classSessions.batchId, batch.id))
-          .orderBy(classSessions.startsAt);
-
-        // 5. Find Assignments for this Batch
-        studentAssignments = await db
-          .select()
-          .from(assignments)
-          .where(eq(assignments.batchId, batch.id))
-          .orderBy(desc(assignments.dueAt));
-      }
-    }
-  }
+  // Round 2: what needs the batch, together.
+  const [allSessions, studentAssignments, liveQuizzes]: [any[], any[], Awaited<ReturnType<typeof openQuizzesFor>>] = batchInfo
+    ? await Promise.all([
+        db.select().from(classSessions).where(eq(classSessions.batchId, batchInfo.id)).orderBy(classSessions.startsAt),
+        db.select().from(assignments).where(eq(assignments.batchId, batchInfo.id)).orderBy(desc(assignments.dueAt)),
+        openQuizzesFor([batchInfo.id], profile.id),
+      ])
+    : [[], [], []];
 
   const now = new Date();
 
@@ -232,7 +206,10 @@ export default async function StudentDashboardPage() {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16 px-4">
-      
+      {/* While a class is on, check every 20 seconds so a released quiz appears without a refresh. */}
+      {(isNextClassLive || liveQuizzes.length > 0) && <AutoRefresh seconds={20} />}
+      <LiveQuizBanner quizzes={liveQuizzes} />
+
       {/* 1. HERO SECTION */}
       <div id="hero-greeting-card" className="relative overflow-hidden bg-white border border-line/80 rounded-2xl p-8">
         <div className="absolute top-0 right-0 w-64 h-64 bg-brand-surface/40 rounded-full blur-3xl -z-10" />

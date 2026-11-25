@@ -73,7 +73,7 @@ export default async function ClassQuizPage({ params, searchParams }: { params: 
                 <Countdown until={quiz.closesAt.toISOString()} /> <span className="text-base text-ink-500">left</span>
               </p>
               <p className="flex items-center gap-1.5 text-sm text-ink-700">
-                <Users className="h-4 w-4" aria-hidden="true" /> {answered} of {classSize} students have answered
+                <Users className="h-4 w-4" aria-hidden="true" /> {answered} of {classSize} {classSize === 1 ? "student has" : "students have"} answered
               </p>
             </div>
             <ConfirmForm action={closeQuizAction} message="Close the quiz now? Students who haven't sent their answers won't be able to.">

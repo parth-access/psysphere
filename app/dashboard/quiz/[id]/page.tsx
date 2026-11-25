@@ -1,29 +1,35 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
-import { db } from "@/db";
-import { classQuizResponses } from "@/db/schema/academic/classQuizzes";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
-import { canAccessBatch } from "@/server/authorization/access";
+import { visibleBatchIds } from "@/server/authorization/access";
+import { getSessionUser } from "@/server/authorization/getProfile";
 import { PageHeader } from "@/features/dashboard/ui/PageHeader";
 import { Countdown } from "@/features/quizzes/ui/Countdown";
 import { QuizRunner } from "@/features/quizzes/ui/QuizRunner";
 import { QuestionBreakdown } from "@/features/quizzes/ui/QuestionBreakdown";
-import { getQuiz, quizQuestions, responseOf } from "@/src/domains/quizzes/service";
+import { answersAfterClose, getQuiz, quizQuestions, responseOf } from "@/src/domains/quizzes/service";
 import { quizPhase } from "@/src/domains/quizzes/rules";
 
 export const dynamic = "force-dynamic";
 
 export default async function StudentQuizPage({ params }: { params: Promise<{ id: string }> }) {
-  const me = await enforcePageRole([ROLES.STUDENT]);
-  const { id } = await params;
+  const [{ id }, user] = await Promise.all([params, getSessionUser()]);
+  if (!user) redirect("/sign-in");
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  // Everything this page might need, in one round of queries.
-  const [row, questions, mine] = await Promise.all([getQuiz(id), quizQuestions(id), responseOf(id, me.id)]);
-  if (!row || !(await canAccessBatch(me, row.quiz.batchId))) notFound();
+  // One round: the role check, the student's batches and everything the page might show.
+  // The login token is read locally, so the student's id is known before any query.
+  const [, myBatches, row, questions, mine, everyone] = await Promise.all([
+    enforcePageRole([ROLES.STUDENT]),
+    visibleBatchIds({ id: user.id, role: "student" }),
+    getQuiz(id),
+    quizQuestions(id),
+    responseOf(id, user.id),
+    answersAfterClose(id),
+  ]);
+  if (!row || (myBatches !== "all" && !myBatches.includes(row.quiz.batchId))) notFound();
   const phase = quizPhase(row.quiz);
   if (phase === "draft" || !row.quiz.closesAt) notFound();
 
@@ -65,7 +71,6 @@ export default async function StudentQuizPage({ params }: { params: Promise<{ id
     );
   }
 
-  const everyone = await db.select({ answers: classQuizResponses.answers }).from(classQuizResponses).where(eq(classQuizResponses.quizId, row.quiz.id));
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       {header}

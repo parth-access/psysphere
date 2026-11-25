@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { submitQuizAction } from "@/app/dashboard/quiz/actions";
@@ -25,7 +24,6 @@ function readDraft(key: string): Record<string, string> {
  * so a reload or a dropped connection loses nothing. Sent once, by the student or when time runs out.
  */
 export function QuizRunner({ quizId, closesAt, questions }: { quizId: string; closesAt: string; questions: OpenQuestion[] }) {
-  const router = useRouter();
   const key = `class-quiz:${quizId}`;
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
@@ -70,9 +68,9 @@ export function QuizRunner({ quizId, closesAt, questions }: { quizId: string; cl
       try {
         localStorage.removeItem(key);
       } catch {}
-      router.refresh();
+      // No refresh needed: the action revalidates this page, and the new page comes back in the same response.
     });
-  }, [quizId, key, router]);
+  }, [quizId, key]);
 
   const done = Object.keys(answers).length;
   const left = questions.length - done;

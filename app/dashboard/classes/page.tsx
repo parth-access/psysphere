@@ -14,6 +14,8 @@ import { getConnectedClient, hasDriveScope } from "@/server/integrations/google"
 import { RecordingPanel, type RecordingSummary } from "@/features/recordings/ui/RecordingPanel";
 import { recordingsFor, settleRecordings, type Recording } from "@/src/domains/recordings/service";
 import { isWatchable } from "@/src/domains/recordings/limits";
+import { teacherQuizzesFor } from "@/src/domains/quizzes/service";
+import { QuizLink } from "@/features/quizzes/ui/QuizLink";
 import { formatIST } from "@/lib/ids";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +31,6 @@ function recordingSummary(r: Recording | undefined): RecordingSummary {
 
 export default async function ClassesPage() {
   const profile = await enforcePageRole([ROLES.ADMIN, ROLES.TEACHER]);
-  await settleRecordings();
 
   // 1. Fetch live class sessions joined with their parent batch
   // Admins see all classes; teachers only see classes for their assigned batches
@@ -57,7 +58,6 @@ export default async function ClassesPage() {
     sessionsQuery.where(and(...sessionsConditions));
   }
 
-  const sessions = await sessionsQuery.orderBy(desc(classSessions.startsAt));
 
   // 2. Fetch active batches to schedule sessions onto
   // Admins can schedule for any batch with an assigned teacher; teachers only for their assigned batches
@@ -69,18 +69,23 @@ export default async function ClassesPage() {
     batchesConditions.push(isNotNull(batches.teacherId));
   }
 
-  const batchesList = await db
-    .select()
-    .from(batches)
-    .where(and(...batchesConditions));
+  // 3. Run the independent look-ups together, with the Google integration status and settings
+  const [, sessions, batchesList, googleConnection, settings] = await Promise.all([
+    settleRecordings(),
+    sessionsQuery.orderBy(desc(classSessions.startsAt)),
+    db.select().from(batches).where(and(...batchesConditions)),
+    getConnectedClient(),
+    getSettings(),
+  ]);
 
-  // 3. Query centralized Google integration status
-  const [googleConnection, settings] = await Promise.all([getConnectedClient(), getSettings()]);
-
-  // 4. Recordings for the classes shown under Past Lectures
+  // 4. Recordings for the classes shown under Past Lectures, and quizzes for every class shown
   const nowForRecordings = new Date();
   const shownPast = sessions.filter((cls) => cls.status === "cancelled" || cls.status === "completed" || new Date(cls.endsAt) <= nowForRecordings).slice(0, 10);
-  const recordings = await recordingsFor(shownPast.map((cls) => cls.id));
+  const shownActive = sessions.filter((cls) => cls.status !== "cancelled" && cls.status !== "completed" && new Date(cls.endsAt) > nowForRecordings);
+  const [recordings, quizzes] = await Promise.all([
+    recordingsFor(shownPast.map((cls) => cls.id)),
+    teacherQuizzesFor([...shownActive, ...shownPast].map((cls) => cls.id)),
+  ]);
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
@@ -187,7 +192,8 @@ export default async function ClassesPage() {
                         </div>
                       </div>
 
-                      <div className="shrink-0 w-full md:w-auto">
+                      <div className="shrink-0 w-full md:w-auto flex flex-col gap-2">
+                        <QuizLink sessionId={featuredNextSession.id} quiz={quizzes.get(featuredNextSession.id)} />
                         <a 
                           href={featuredNextSession.meetingUrl} 
                           target="_blank" 
@@ -253,7 +259,8 @@ export default async function ClassesPage() {
                                   </div>
                                 </div>
                                 
-                                <div className="w-full sm:w-auto shrink-0">
+                                <div className="w-full sm:w-auto shrink-0 flex flex-col gap-2">
+                                  <QuizLink sessionId={cls.id} quiz={quizzes.get(cls.id)} />
                                   <a 
                                     href={cls.meetingUrl} 
                                     target="_blank" 
@@ -349,7 +356,8 @@ export default async function ClassesPage() {
                           </div>
                         </div>
                         {!isCancelled && (
-                          <div className="mt-4 border-t border-line pt-4">
+                          <div className="mt-4 border-t border-line pt-4 space-y-3">
+                            <QuizLink sessionId={cls.id} quiz={quizzes.get(cls.id)} />
                             <RecordingPanel
                               sessionId={cls.id}
                               recording={recordingSummary(recordings.get(cls.id))}

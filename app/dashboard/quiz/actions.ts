@@ -5,7 +5,8 @@ import { z } from "zod";
 import { db } from "@/db";
 import { classQuizResponses } from "@/db/schema/academic/classQuizzes";
 import { requireRole } from "@/server/authorization/requireRole";
-import { canAccessBatch } from "@/server/authorization/access";
+import { visibleBatchIds } from "@/server/authorization/access";
+import { getSessionUser } from "@/server/authorization/getProfile";
 import { acceptsAnswers, gradeAnswers } from "@/src/domains/quizzes/rules";
 import { getQuiz, quizQuestions } from "@/src/domains/quizzes/service";
 
@@ -15,11 +16,17 @@ const request = z.object({ quizId: z.string().uuid(), answers: z.record(z.string
 
 /** Takes a student's answers once. A second send (a double tap, a retry) keeps the first. */
 export async function submitQuizAction(input: { quizId: string; answers: Record<string, string> }): Promise<SubmitResult> {
-  const me = await requireRole(["student"]);
   const parsed = request.safeParse(input);
-  if (!parsed.success) return { error: "Something went wrong. Please try again." };
-  const [row, questions] = await Promise.all([getQuiz(parsed.data.quizId), quizQuestions(parsed.data.quizId)]);
-  if (!row || !(await canAccessBatch(me, row.quiz.batchId))) return { error: "Quiz not found." };
+  const user = await getSessionUser();
+  if (!parsed.success || !user) return { error: "Something went wrong. Please try again." };
+  // One round: the role check, the student's batches, the quiz and its answer key.
+  const [me, myBatches, row, questions] = await Promise.all([
+    requireRole(["student"]),
+    visibleBatchIds({ id: user.id, role: "student" }),
+    getQuiz(parsed.data.quizId),
+    quizQuestions(parsed.data.quizId),
+  ]);
+  if (!row || (myBatches !== "all" && !myBatches.includes(row.quiz.batchId))) return { error: "Quiz not found." };
   if (!acceptsAnswers(row.quiz)) return { error: "Time’s up. This quiz has closed." };
 
   const { answers, correct } = gradeAnswers(questions, parsed.data.answers);

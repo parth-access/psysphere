@@ -1,13 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { eq } from "drizzle-orm";
 import { ArrowLeft, Radio, Trash2, Users } from "lucide-react";
-import { db } from "@/db";
-import { classSessions } from "@/db/schema/academic/classSessions";
-import { batches } from "@/db/schema/core/batches";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
-import { canManageBatch } from "@/server/authorization/access";
 import { PageHeader } from "@/features/dashboard/ui/PageHeader";
 import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
 import { AutoRefresh } from "@/features/dashboard/ui/AutoRefresh";
@@ -17,7 +12,7 @@ import { BulkPasteForm, QuestionForm } from "@/features/tests/ui/TestForms";
 import { Countdown } from "@/features/quizzes/ui/Countdown";
 import { QuestionBreakdown } from "@/features/quizzes/ui/QuestionBreakdown";
 import { formatIST } from "@/lib/ids";
-import { quizForSession, quizQuestions, quizRoster } from "@/src/domains/quizzes/service";
+import { classForQuiz, questionsForSession, quizForSession, rosterForSession, runsClass } from "@/src/domains/quizzes/service";
 import { DEFAULT_QUIZ_MINUTES, QUIZ_MINUTES, quizPhase } from "@/src/domains/quizzes/rules";
 import {
   addQuizQuestionAction,
@@ -32,25 +27,23 @@ export const dynamic = "force-dynamic";
 const LETTERS = "ABCDEF";
 
 export default async function ClassQuizPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string }> }) {
-  const me = await enforcePageRole([ROLES.ADMIN, ROLES.TEACHER]);
   const [{ id }, { notice }] = await Promise.all([params, searchParams]);
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  const [[cls], quiz] = await Promise.all([
-    db
-      .select({ id: classSessions.id, title: classSessions.title, topicTitle: classSessions.topicTitle, startsAt: classSessions.startsAt, batchId: classSessions.batchId, batchName: batches.name })
-      .from(classSessions)
-      .innerJoin(batches, eq(batches.id, classSessions.batchId))
-      .where(eq(classSessions.id, id)),
+  // One round: the role check and every look-up the page needs, all keyed by the class.
+  const [me, cls, quiz, questions, roster] = await Promise.all([
+    enforcePageRole([ROLES.ADMIN, ROLES.TEACHER]),
+    classForQuiz(id),
     quizForSession(id),
+    questionsForSession(id),
+    rosterForSession(id),
   ]);
-  if (!cls || !(await canManageBatch(me, cls.batchId))) notFound();
+  if (!cls || !runsClass(me, cls)) notFound();
 
-  const [questions, roster] = quiz ? await Promise.all([quizQuestions(quiz.id), quizRoster(quiz)]) : [[], null];
   const phase = quiz ? quizPhase(quiz) : "draft";
-  const responses = roster?.responses ?? [];
-  const answered = roster?.students.filter((s) => s.response).length ?? 0;
-  const classSize = roster?.students.length ?? 0;
+  const responses = roster.responses;
+  const answered = roster.students.filter((s) => s.response).length;
+  const classSize = roster.students.length;
   const average = responses.length && questions.length ? responses.reduce((sum, r) => sum + r.correctCount, 0) / responses.length : null;
 
   return (
@@ -157,7 +150,7 @@ export default async function ClassQuizPage({ params, searchParams }: { params: 
           <DashboardCard title="How the class answered">
             <QuestionBreakdown questions={questions} responses={responses} />
           </DashboardCard>
-          {roster && (
+          {roster.students.length > 0 && (
             <DashboardCard title="Students">
               <ul className="divide-y divide-line">
                 {roster.students.map((s) => (

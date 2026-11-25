@@ -37,3 +37,4 @@ export * from "./academic/studyMaterials";
 export * from "./academic/meetPresence";
 
 export * from "./academic/tests";
+export * from "./academic/classQuizzes";

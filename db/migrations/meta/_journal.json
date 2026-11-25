@@ -127,6 +127,13 @@
       "when": 1795509313033,
       "tag": "0017_material_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795616458594,
+      "tag": "0018_class_quizzes",
+      "breakpoints": true
     }
   ]
 }

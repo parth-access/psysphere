@@ -89,7 +89,7 @@ export function QuizRunner({ quizId, closesAt, questions }: { quizId: string; cl
 
   return (
     <div className="space-y-4">
-      <div className="sticky top-0 z-10 -mx-4 flex items-center justify-between gap-3 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
+      <div className="sticky top-16 z-10 -mx-4 flex items-center justify-between gap-3 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border lg:top-0">
         <p className="flex items-center gap-2 font-semibold text-ink-900">
           <Timer className="h-4 w-4 text-forest-800" aria-hidden="true" />
           <Countdown until={closesAt} onEnd={send} className="tabular-nums" />

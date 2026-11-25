@@ -187,11 +187,16 @@ export function QuestionForm({
   testId,
   defaults = EMPTY_QUESTION,
   onDone,
+  ownerName = "testId",
+  withImage = true,
 }: {
   action: Action;
+  /** The id of what the question belongs to, sent as `ownerName`. */
   testId: string;
   defaults?: QuestionDefaults;
   onDone?: () => void;
+  ownerName?: string;
+  withImage?: boolean;
 }) {
   const [state, onSubmit, pending] = useFormAction(action);
   const [count, setCount] = useState(Math.max(4, defaults.options.filter(Boolean).length));
@@ -213,7 +218,7 @@ export function QuestionForm({
 
   return (
     <form ref={formRef} onSubmit={submit} className="space-y-4">
-      <input type="hidden" name="testId" value={testId} />
+      <input type="hidden" name={ownerName} value={testId} />
       {defaults.id && <input type="hidden" name="questionId" value={defaults.id} />}
       <div>
         <label htmlFor={`prompt-${defaults.id ?? "new"}`} className={label}>Question</label>
@@ -253,23 +258,25 @@ export function QuestionForm({
         <textarea id={`explanation-${defaults.id ?? "new"}`} name="explanation" rows={2} defaultValue={defaults.explanation} placeholder="Shown to students when answers unlock." className={`${input} py-3`} />
       </div>
 
-      <div>
-        <span className={label}>Image (optional)</span>
-        {defaults.imageUrl && (
-          <div className="mb-2 flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={defaults.imageUrl} alt="" className="h-16 w-auto rounded-lg border border-line" />
-            <label className="flex items-center gap-2 text-sm text-ink-700">
-              <input type="checkbox" name="removeImage" className="h-4 w-4 accent-forest-800" /> Remove image
-            </label>
-          </div>
-        )}
-        <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line px-4 text-sm text-ink-700 hover:bg-paper">
-          <ImagePlus className="h-4 w-4" aria-hidden="true" />
-          <input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" className="text-sm file:mr-3 file:rounded-full file:border-0 file:bg-paper-deep file:px-3 file:py-1 file:text-sm file:font-semibold" />
-        </label>
-        <p className="mt-1 text-xs text-ink-500">PNG, JPG, WebP or GIF, up to 3 MB.</p>
-      </div>
+      {withImage && (
+        <div>
+          <span className={label}>Image (optional)</span>
+          {defaults.imageUrl && (
+            <div className="mb-2 flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={defaults.imageUrl} alt="" className="h-16 w-auto rounded-lg border border-line" />
+              <label className="flex items-center gap-2 text-sm text-ink-700">
+                <input type="checkbox" name="removeImage" className="h-4 w-4 accent-forest-800" /> Remove image
+              </label>
+            </div>
+          )}
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line px-4 text-sm text-ink-700 hover:bg-paper">
+            <ImagePlus className="h-4 w-4" aria-hidden="true" />
+            <input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" className="text-sm file:mr-3 file:rounded-full file:border-0 file:bg-paper-deep file:px-3 file:py-1 file:text-sm file:font-semibold" />
+          </label>
+          <p className="mt-1 text-xs text-ink-500">PNG, JPG, WebP or GIF, up to 3 MB.</p>
+        </div>
+      )}
 
       {pending && sendingImage && <UploadBar label="Uploading the image…" />}
       <Status state={state} />
@@ -285,7 +292,7 @@ export function QuestionForm({
   );
 }
 
-export function BulkPasteForm({ action, testId }: { action: Action; testId: string }) {
+export function BulkPasteForm({ action, testId, ownerName = "testId" }: { action: Action; testId: string; ownerName?: string }) {
   const [state, onSubmit, pending] = useFormAction(action);
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -293,7 +300,7 @@ export function BulkPasteForm({ action, testId }: { action: Action; testId: stri
   }, [state]);
   return (
     <form ref={ref} onSubmit={onSubmit} className="space-y-3">
-      <input type="hidden" name="testId" value={testId} />
+      <input type="hidden" name={ownerName} value={testId} />
       <label htmlFor="bulk-text" className={label}>Paste questions</label>
       <textarea id="bulk-text" name="text" rows={10} required placeholder={BULK_FORMAT_EXAMPLE} className={`${input} py-3 font-mono text-[13px] leading-relaxed`} />
       <details className="text-sm text-ink-700">

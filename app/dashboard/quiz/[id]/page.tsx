@@ -9,6 +9,7 @@ import { PageHeader } from "@/features/dashboard/ui/PageHeader";
 import { Countdown } from "@/features/quizzes/ui/Countdown";
 import { QuizRunner } from "@/features/quizzes/ui/QuizRunner";
 import { QuestionBreakdown } from "@/features/quizzes/ui/QuestionBreakdown";
+import { QuizPractice } from "@/features/quizzes/ui/QuizPractice";
 import { answersAfterClose, getQuiz, quizQuestions, responseOf } from "@/src/domains/quizzes/service";
 import { quizPhase } from "@/src/domains/quizzes/rules";
 
@@ -87,7 +88,10 @@ export default async function StudentQuizPage({ params }: { params: Promise<{ id
         )}
         <p className="mt-2 text-sm text-ink-500">{everyone.length} student{everyone.length === 1 ? "" : "s"} answered. Bars show how the class split.</p>
       </section>
-      <QuestionBreakdown questions={questions} responses={everyone} mine={mine?.answers} />
+      {/* After it closes, a student can redo it for practice; that never changes the score above. */}
+      <QuizPractice questions={questions.map((q) => ({ id: q.id, prompt: q.prompt, options: q.options, correctOptionId: q.correctOptionId, explanation: q.explanation }))}>
+        <QuestionBreakdown questions={questions} responses={everyone} mine={mine?.answers} />
+      </QuizPractice>
     </div>
   );
 }

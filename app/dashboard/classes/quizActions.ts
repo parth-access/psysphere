@@ -26,7 +26,7 @@ function refresh(sessionId: string) {
  * all keyed by the class so none waits for another. Refuses anyone who doesn't run the class.
  */
 async function loadClass(raw: unknown) {
-  const id = z.string().uuid().safeParse(raw);
+  const id = z.guid().safeParse(raw);
   if (!id.success) throw new QuizError("Class not found.");
   const [me, cls, quiz, stats] = await Promise.all([
     requireRole(["admin", "teacher"]),
@@ -137,7 +137,7 @@ export async function deleteQuizQuestionAction(formData: FormData) {
   await guarded(formData.get("sessionId"), async ({ quiz }) => {
     if (!quiz) return "Question removed.";
     assertDraft(quiz);
-    const id = z.string().uuid().parse(formData.get("questionId"));
+    const id = z.guid().parse(formData.get("questionId"));
     await db.delete(classQuizQuestions).where(and(eq(classQuizQuestions.id, id), eq(classQuizQuestions.quizId, quiz.id)));
     return "Question removed.";
   });

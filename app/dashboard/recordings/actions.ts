@@ -26,7 +26,7 @@ function refresh() {
 /** The class, if this teacher or admin may manage it. */
 async function manageableClass(sessionId: string): Promise<Failed | { me: { id: string }; session: typeof classSessions.$inferSelect }> {
   const me = await requireRole(["admin", "teacher"]);
-  if (!z.string().uuid().safeParse(sessionId).success) return { error: "Not allowed." };
+  if (!z.guid().safeParse(sessionId).success) return { error: "Not allowed." };
   const [session] = await db.select().from(classSessions).where(eq(classSessions.id, sessionId));
   if (!session || !(await canManageBatch(me, session.batchId))) return { error: "Not allowed." };
   return { me, session };

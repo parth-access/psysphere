@@ -7,7 +7,7 @@ import { tests, testAttempts } from "@/db/schema/academic/tests";
 import { requireRole } from "@/server/authorization/requireRole";
 import { finalizeAttempt, getStudentTest, saveProgress, startAttempt, TestError } from "@/src/domains/tests/service";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 export async function startTestAction(testId: string): Promise<{ ok: true } | { error: string }> {
   const me = await requireRole(["student"]);

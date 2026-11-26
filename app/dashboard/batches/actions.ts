@@ -74,7 +74,7 @@ export async function createBatchAction(formData: FormData) {
 
 
 const joiningSchema = z.object({
-  batchId: z.string().uuid(),
+  batchId: z.guid(),
   capacity: z.coerce.number().int().positive().nullable(),
   joinMode: z.enum(["approval", "open"]),
   acceptingStudents: z.boolean(),

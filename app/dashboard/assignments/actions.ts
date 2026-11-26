@@ -25,9 +25,9 @@ const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Please check the 
 /* ---------------- Files ---------------- */
 
 const uploadSchema = z.discriminatedUnion("role", [
-  z.object({ role: z.literal("question"), batchId: z.string().uuid() }),
-  z.object({ role: z.literal("answer"), assignmentId: z.string().uuid() }),
-  z.object({ role: z.literal("checked"), attemptId: z.string().uuid() }),
+  z.object({ role: z.literal("question"), batchId: z.guid() }),
+  z.object({ role: z.literal("answer"), assignmentId: z.guid() }),
+  z.object({ role: z.literal("checked"), attemptId: z.guid() }),
 ]);
 export type UploadRequest = z.infer<typeof uploadSchema>;
 
@@ -126,7 +126,7 @@ export async function createAssignmentAction(_p: FormState, formData: FormData):
   redirect(`/dashboard/assignments/${row.id}`);
 }
 
-const updateSchema = z.object({ id: z.string().uuid(), ...assignmentFields });
+const updateSchema = z.object({ id: z.guid(), ...assignmentFields });
 
 export async function updateAssignmentAction(_p: FormState, formData: FormData): Promise<FormState> {
   const me = await requireRole(["admin", "teacher"]);
@@ -172,7 +172,7 @@ export async function updateAssignmentAction(_p: FormState, formData: FormData):
 
 export async function deleteAssignmentAction(formData: FormData) {
   const me = await requireRole(["admin", "teacher"]);
-  const id = z.string().uuid().parse(formData.get("id"));
+  const id = z.guid().parse(formData.get("id"));
   const [a] = await db.select().from(assignments).where(eq(assignments.id, id));
   if (!a || !(await canManageBatch(me, a.batchId))) throw new Error("Not allowed");
   const files = await db
@@ -210,7 +210,7 @@ async function openForStudent(
 }
 
 const answerSchema = z.object({
-  assignmentId: z.string().uuid(),
+  assignmentId: z.guid(),
   content: z.string().trim().max(20000, "Typed answers can be up to 20,000 letters. Upload a PDF for anything longer."),
 });
 
@@ -260,7 +260,7 @@ export async function submitAnswerAction(_p: FormState, formData: FormData): Pro
 /* ---------------- Checking ---------------- */
 
 const marksSchema = z.object({
-  attemptId: z.string().uuid(),
+  attemptId: z.guid(),
   marks: z.string().trim().min(1, "Enter the marks").transform(Number).pipe(z.number({ message: "Marks must be a number" }).min(0, "Marks can't be below 0")),
   feedback: z.string().trim().max(5000, "Keep feedback under 5,000 letters").transform((v) => v || null),
 });
@@ -306,7 +306,7 @@ export async function saveMarksAction(_p: FormState, formData: FormData): Promis
 /** Clears the marks and checked copy, so the student can change their answer again. */
 export async function reopenAnswerAction(formData: FormData) {
   const me = await requireRole(["admin", "teacher"]);
-  const row = await attemptIfManaged(me, z.string().uuid().parse(formData.get("attemptId")));
+  const row = await attemptIfManaged(me, z.guid().parse(formData.get("attemptId")));
   if (!row) throw new Error("Not allowed");
   await db.delete(evaluations).where(eq(evaluations.assignmentAttemptId, row.attempt.id));
   await deleteFiles([row.ev?.checkedFilePath]);
@@ -316,7 +316,7 @@ export async function reopenAnswerAction(formData: FormData) {
 
 export async function publishResultsAction(formData: FormData) {
   const me = await requireRole(["admin", "teacher"]);
-  const id = z.string().uuid().parse(formData.get("id"));
+  const id = z.guid().parse(formData.get("id"));
   const [a] = await db.select().from(assignments).where(eq(assignments.id, id));
   if (!a || !(await canManageBatch(me, a.batchId))) throw new Error("Not allowed");
   await db.update(assignments).set({ resultsPublishedAt: a.resultsPublishedAt ? null : new Date(), updatedAt: new Date() }).where(eq(assignments.id, id));

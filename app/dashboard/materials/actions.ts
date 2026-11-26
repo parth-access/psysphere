@@ -18,7 +18,7 @@ import { getFolder } from "@/src/domains/materials/folders";
 const schema = z.object({
   title: z.string().trim().min(2).max(150),
   description: z.string().trim().max(1000).optional().transform((v) => v || null),
-  batchId: z.string().uuid().or(z.literal("all")),
+  batchId: z.guid().or(z.literal("all")),
 });
 
 export type MaterialFormState = { error?: string; values?: Record<string, string> };
@@ -40,11 +40,11 @@ async function placeFor(folderId: string | undefined, batchId: string | null) {
 }
 
 const uploadRequest = z.object({
-  batchId: z.string().uuid().or(z.literal("all")),
+  batchId: z.guid().or(z.literal("all")),
   fileName: z.string().min(1).max(500),
   type: z.string().max(200),
   bytes: z.number().int().positive(),
-  folderId: z.string().uuid().optional(),
+  folderId: z.guid().optional(),
 });
 
 /** Checks the person may share here, and only then hands out a ticket for a path the server chose. */
@@ -87,7 +87,7 @@ export async function saveMaterialAction(_prev: MaterialFormState, formData: For
   if (!parsed.success) {
     return { error: "Add a title of at least 2 characters.", values };
   }
-  const folderId = z.string().uuid().safeParse(formData.get("folderId"));
+  const folderId = z.guid().safeParse(formData.get("folderId"));
   const place = await placeFor(folderId.success ? folderId.data : undefined, parsed.data.batchId !== "all" ? parsed.data.batchId : null);
   if (!place) return { error: "That folder has been deleted.", values };
   const { batchId } = place;
@@ -124,7 +124,7 @@ export async function saveMaterialAction(_prev: MaterialFormState, formData: For
 
 export async function deleteMaterialAction(formData: FormData) {
   const me = await requireRole(["admin", "teacher"]);
-  const id = z.string().uuid().parse(formData.get("id"));
+  const id = z.guid().parse(formData.get("id"));
   const [m] = await db.select().from(studyMaterials).where(eq(studyMaterials.id, id));
   if (!m) return;
   if (m.batchId ? !(await canManageBatch(me, m.batchId)) : me.role !== "admin") throw new Error("Not allowed");

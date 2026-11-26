@@ -12,7 +12,7 @@ import { getQuiz, quizQuestions } from "@/src/domains/quizzes/service";
 
 export type SubmitResult = { ok: true } | { error: string };
 
-const request = z.object({ quizId: z.string().uuid(), answers: z.record(z.string(), z.string()) });
+const request = z.object({ quizId: z.guid(), answers: z.record(z.string(), z.string()) });
 
 /** Takes a student's answers once. A second send (a double tap, a retry) keeps the first. */
 export async function submitQuizAction(input: { quizId: string; answers: Record<string, string> }): Promise<SubmitResult> {

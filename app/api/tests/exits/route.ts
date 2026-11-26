@@ -12,12 +12,12 @@ export const dynamic = "force-dynamic";
 const body = z.discriminatedUnion("event", [
   z.object({
     event: z.literal("left"),
-    attemptId: z.string().uuid(),
-    exitId: z.string().uuid(),
+    attemptId: z.guid(),
+    exitId: z.guid(),
     reason: z.enum(["hidden", "blur", "fullscreen"]),
-    questionId: z.string().uuid().nullable().optional(),
+    questionId: z.guid().nullable().optional(),
   }),
-  z.object({ event: z.literal("returned"), attemptId: z.string().uuid(), exitId: z.string().uuid() }),
+  z.object({ event: z.literal("returned"), attemptId: z.guid(), exitId: z.guid() }),
 ]);
 
 export async function POST(req: NextRequest) {

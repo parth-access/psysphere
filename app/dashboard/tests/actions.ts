@@ -54,7 +54,7 @@ function settingsValues(v: z.infer<typeof settingsSchema>) {
 
 async function managed(testId: string) {
   const me = await requireRole(["admin", "teacher"]);
-  const row = await getManagedTest(z.string().uuid().parse(testId), me);
+  const row = await getManagedTest(z.guid().parse(testId), me);
   if (!row) throw new TestError("Test not found.");
   return { me, test: row.test };
 }
@@ -66,7 +66,7 @@ const refresh = (testId: string) => {
 
 export async function createTestAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const me = await requireRole(["admin", "teacher"]);
-  const batchId = z.string().uuid().safeParse(formData.get("batchId"));
+  const batchId = z.guid().safeParse(formData.get("batchId"));
   if (!batchId.success) return { error: "Choose a batch" };
   if (!(await canManageBatch(me, batchId.data))) return { error: "You can only set tests for your own batches." };
   const parsed = settingsSchema.safeParse(Object.fromEntries(formData));
@@ -186,7 +186,7 @@ function back(testId: string, notice: string): never {
 export async function deleteQuestionAction(formData: FormData) {
   const { test } = await managed(String(formData.get("testId")));
   if ((await attemptCount(test.id)) > 0) back(test.id, "Students have started this test, so questions can't be removed.");
-  const id = z.string().uuid().parse(formData.get("questionId"));
+  const id = z.guid().parse(formData.get("questionId"));
   const [q] = await db.delete(testQuestions).where(and(eq(testQuestions.id, id), eq(testQuestions.testId, test.id))).returning();
   if (q?.imagePath) await deleteTestImages([q.imagePath]);
   back(test.id, "Question removed.");

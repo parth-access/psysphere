@@ -16,7 +16,7 @@ import { deleteMaterialFiles } from "@/src/domains/materials/storage";
 export type FolderFormState = { error?: string; name?: string; done?: number };
 
 const nameOf = (formData: FormData) => String(formData.get("name") ?? "").trim().replace(/\s+/g, " ");
-const id = z.string().uuid();
+const id = z.guid();
 
 function checkName(name: string, siblings: string[]) {
   if (!name) return "Give the folder a name.";

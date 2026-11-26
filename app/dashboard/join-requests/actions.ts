@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requireRole } from "@/server/authorization/requireRole";
 import { approveJoinRequest, declineJoinRequest, enrollPaidRequest, JoinError } from "@/src/domains/joining/service";
 
-const idSchema = z.string().uuid();
+const idSchema = z.guid();
 
 function done(tab: string, notice: string): never {
   revalidatePath("/dashboard/join-requests");

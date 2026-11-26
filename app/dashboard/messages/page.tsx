@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 async function toggleHandled(formData: FormData) {
   "use server";
   await requireRole(["admin"]);
-  const id = z.string().uuid().parse(formData.get("id"));
+  const id = z.guid().parse(formData.get("id"));
   const handled = formData.get("handled") === "1";
   await db
     .update(contactMessages)

@@ -16,7 +16,6 @@ import { isWatchable, timeLeftLabel } from "@/src/domains/recordings/limits";
 import { openQuizzesFor, studentQuizzesFor, type StudentQuizSummary } from "@/src/domains/quizzes/service";
 import { quizPhase } from "@/src/domains/quizzes/rules";
 import { LiveQuizBanner } from "@/features/quizzes/ui/LiveQuizBanner";
-import { AutoRefresh } from "@/features/dashboard/ui/AutoRefresh";
 
 export const dynamic = "force-dynamic";
 
@@ -89,12 +88,9 @@ export default async function MyClassesPage() {
 
   const shownIds = [...upcoming, ...past].map(({ s }) => s.id);
   const [recordings, quizzes] = await Promise.all([recordingsFor(shownIds), studentQuizzesFor(shownIds, me.id)]);
-  // While a class is on, check every 20 seconds so a quiz the teacher releases shows up without a refresh.
-  const classOn = upcoming.some(({ s }) => s.status !== "cancelled" && s.startsAt.getTime() - 10 * 60_000 <= now.getTime() && now.getTime() <= s.endsAt.getTime() + 30 * 60_000);
 
   return (
     <div className="space-y-6">
-      {(classOn || liveQuizzes.length > 0) && <AutoRefresh seconds={20} />}
       <PageHeader title="My classes" description="Join live classes and see your attendance." />
       <LiveQuizBanner quizzes={liveQuizzes} />
       {!me.googleUserId && (

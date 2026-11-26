@@ -13,7 +13,6 @@ import { assignmentAttempts } from "@/db/schema/academic/assignmentAttempts";
 import { StudentTodaysFocus } from "@/features/dashboard/ui/StudentTodaysFocus";
 import { StudentTestsPanel } from "@/features/tests/ui/StudentTestsPanel";
 import { LiveQuizBanner } from "@/features/quizzes/ui/LiveQuizBanner";
-import { AutoRefresh } from "@/features/dashboard/ui/AutoRefresh";
 import { openQuizzesFor } from "@/src/domains/quizzes/service";
 import { 
   Calendar, 
@@ -206,8 +205,6 @@ export default async function StudentDashboardPage() {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16 px-4">
-      {/* While a class is on, check every 20 seconds so a released quiz appears without a refresh. */}
-      {(isNextClassLive || liveQuizzes.length > 0) && <AutoRefresh seconds={20} />}
       <LiveQuizBanner quizzes={liveQuizzes} />
 
       {/* 1. HERO SECTION */}

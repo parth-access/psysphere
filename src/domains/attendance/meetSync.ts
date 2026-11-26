@@ -39,6 +39,25 @@ type Seen = {
   stretches: Stretch[];
 };
 
+type GoogleError = {
+  code?: number;
+  errors?: { reason?: string; message?: string }[];
+  response?: { data?: { error?: { status?: string; message?: string; details?: { reason?: string }[] } } };
+};
+
+/** What to tell an admin when Google turns down the Meet read, from the reason Google gives. */
+export function meetRefusal(err: unknown) {
+  const e = err as GoogleError;
+  const body = e.response?.data?.error;
+  const reasons = [...(body?.details ?? []).map((d) => d.reason), ...(e.errors ?? []).map((x) => x.reason), body?.status].filter(Boolean);
+  const said = body?.message ?? e.errors?.[0]?.message ?? "";
+  if (reasons.includes("SERVICE_DISABLED") || reasons.includes("accessNotConfigured") || /has not been used|is disabled/i.test(said))
+    return "The Google Meet REST API is switched off in your Google Cloud project. Turn it on in Google Cloud (APIs & Services → Library → Google Meet REST API), then press Refresh.";
+  if (reasons.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT") || e.code === 401)
+    return "Google needs reconnecting to allow attendance. An admin can reconnect Google in Settings.";
+  return `Google refused access to this class's Meet call${said ? ` (Google said: “${said.slice(0, 200)}”)` : ""}. The Google account connected in Settings must be the one that owns the class's Meet link.`;
+}
+
 /** Everyone who was in the class's Meet calls, with each stretch they spent there. */
 async function readMeet(meet: meet_v2.Meet, code: string, from: Date, until: Date) {
   const records = (
@@ -117,9 +136,7 @@ export async function syncMeetAttendance(sessionId: string): Promise<SyncResult>
     console.error(`[meet attendance] ${sessionId}`, err);
     const status = (err as { code?: number }).code;
     return fail(
-      status === 401 || status === 403
-        ? "Google refused access to this class's Meet call. An admin can reconnect Google in Settings."
-        : "We couldn't read Google Meet just now. Try Refresh in a minute."
+      status === 401 || status === 403 ? meetRefusal(err) : "We couldn't read Google Meet just now. Try Refresh in a minute."
     );
   }
   if (records.length === 0) return fail("Nobody has joined this class's Google Meet yet.");

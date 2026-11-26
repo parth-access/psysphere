@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -112,29 +111,21 @@ export async function bulkAddQuizQuestionsAction(_prev: FormState, formData: For
   }
 }
 
-/* Plain form actions below report back through ?notice= on the quiz page. */
-
-function back(sessionId: string, notice: string): never {
-  refresh(sessionId);
-  redirect(`${pagePath(sessionId)}?notice=${encodeURIComponent(notice)}`);
-}
-
-async function guarded(raw: unknown, run: (loaded: Loaded) => Promise<string>) {
-  let sessionId = "";
-  let notice: string;
+/*
+ * The buttons below answer with a short message as soon as the change is saved, and the page then reloads itself.
+ * They don't redraw the page in the same reply: when that redraw was slow, the button kept spinning long after
+ * the quiz had already been released.
+ */
+async function guarded(raw: unknown, run: (loaded: Loaded) => Promise<string>): Promise<FormState> {
   try {
-    const loaded = await loadClass(raw);
-    sessionId = loaded.session.id;
-    notice = await run(loaded);
+    return { ok: await run(await loadClass(raw)) };
   } catch (err) {
-    if (!(err instanceof QuizError) || !sessionId) throw err;
-    notice = err.message;
+    return fail(err);
   }
-  back(sessionId, notice);
 }
 
-export async function deleteQuizQuestionAction(formData: FormData) {
-  await guarded(formData.get("sessionId"), async ({ quiz }) => {
+export async function deleteQuizQuestionAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return guarded(formData.get("sessionId"), async ({ quiz }) => {
     if (!quiz) return "Question removed.";
     assertDraft(quiz);
     const id = z.guid().parse(formData.get("questionId"));
@@ -143,8 +134,8 @@ export async function deleteQuizQuestionAction(formData: FormData) {
   });
 }
 
-export async function releaseQuizAction(formData: FormData) {
-  await guarded(formData.get("sessionId"), async ({ quiz, stats }) => {
+export async function releaseQuizAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return guarded(formData.get("sessionId"), async ({ quiz, stats }) => {
     if (!quiz || stats.count === 0) throw new QuizError("Add at least one question first.");
     assertDraft(quiz);
     const minutes = Number(formData.get("minutes"));
@@ -159,8 +150,8 @@ export async function releaseQuizAction(formData: FormData) {
   });
 }
 
-export async function closeQuizAction(formData: FormData) {
-  await guarded(formData.get("sessionId"), async ({ quiz }) => {
+export async function closeQuizAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return guarded(formData.get("sessionId"), async ({ quiz }) => {
     if (!quiz || quizPhase(quiz) !== "live") throw new QuizError("This quiz isn't open.");
     const now = new Date();
     await db.update(classQuizzes).set({ closesAt: now, updatedAt: now }).where(eq(classQuizzes.id, quiz.id));

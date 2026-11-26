@@ -7,7 +7,7 @@ import { PageHeader } from "@/features/dashboard/ui/PageHeader";
 import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
 import { AutoRefresh } from "@/features/dashboard/ui/AutoRefresh";
 import { SubmitButton } from "@/features/shared/ui/SubmitButton";
-import { ConfirmForm } from "@/features/tests/ui/ConfirmForm";
+import { QuizActionForm } from "@/features/quizzes/ui/QuizActionForm";
 import { BulkPasteForm, QuestionForm } from "@/features/tests/ui/TestForms";
 import { Countdown } from "@/features/quizzes/ui/Countdown";
 import { QuestionBreakdown } from "@/features/quizzes/ui/QuestionBreakdown";
@@ -69,10 +69,10 @@ export default async function ClassQuizPage({ params, searchParams }: { params: 
                 <Users className="h-4 w-4" aria-hidden="true" /> {answered} of {classSize} {classSize === 1 ? "student has" : "students have"} answered
               </p>
             </div>
-            <ConfirmForm action={closeQuizAction} message="Close the quiz now? Students who haven't sent their answers won't be able to.">
+            <QuizActionForm action={closeQuizAction} confirmMessage="Close the quiz now? Students who haven't sent their answers won't be able to.">
               <input type="hidden" name="sessionId" value={cls.id} />
               <SubmitButton variant="outline">Close now</SubmitButton>
-            </ConfirmForm>
+            </QuizActionForm>
           </section>
         </>
       )}
@@ -96,13 +96,13 @@ export default async function ClassQuizPage({ params, searchParams }: { params: 
                   <li key={q.id} className="rounded-2xl border border-line p-4">
                     <div className="flex items-start justify-between gap-3">
                       <p className="font-medium text-ink-900"><span className="mr-1.5 text-ink-500">{n + 1}.</span>{q.prompt}</p>
-                      <ConfirmForm action={deleteQuizQuestionAction} message="Remove this question?">
+                      <QuizActionForm action={deleteQuizQuestionAction} confirmMessage="Remove this question?">
                         <input type="hidden" name="sessionId" value={cls.id} />
                         <input type="hidden" name="questionId" value={q.id} />
                         <button type="submit" aria-label={`Remove question ${n + 1}`} className="grid h-10 w-10 place-items-center rounded-full text-ink-500 hover:bg-rose-100 hover:text-rose-600">
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
-                      </ConfirmForm>
+                      </QuizActionForm>
                     </div>
                     <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
                       {q.options.map((o, i) => (
@@ -119,7 +119,7 @@ export default async function ClassQuizPage({ params, searchParams }: { params: 
 
           {questions.length > 0 && (
             <DashboardCard title="Release to students">
-              <form action={releaseQuizAction} className="flex flex-wrap items-end gap-3">
+              <QuizActionForm action={releaseQuizAction} className="flex flex-wrap items-end gap-3">
                 <input type="hidden" name="sessionId" value={cls.id} />
                 <label className="block">
                   <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-500">Time to answer</span>
@@ -128,7 +128,7 @@ export default async function ClassQuizPage({ params, searchParams }: { params: 
                   </select>
                 </label>
                 <SubmitButton>Release now</SubmitButton>
-              </form>
+              </QuizActionForm>
               <p className="mt-3 text-sm text-ink-500">
                 Everyone in {cls.batchName} sees it straight away on their dashboard and on My classes. Questions can’t be changed after release.
               </p>

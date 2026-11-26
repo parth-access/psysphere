@@ -27,6 +27,7 @@ import { signOutAction } from "@/src/domains/auth/actions";
 import { Logo } from "@/features/marketing/ui/Logo";
 import { PendingButton } from "@/features/shared/ui/PendingButton";
 import { Avatar } from "@/features/shared/ui/Avatar";
+import { LiveUpdates } from "@/features/dashboard/ui/LiveUpdates";
 
 type Profile = { id: string; fullName: string; role: string; avatarUrl: string | null } | null | undefined;
 
@@ -130,6 +131,7 @@ export function DashboardShell({ profile, children }: { profile: Profile; childr
 
   return (
     <div className="min-h-screen bg-paper text-ink-900">
+      <LiveUpdates />
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 lg:block">
         <SidebarContent profile={profile} />
       </aside>

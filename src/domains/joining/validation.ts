@@ -18,7 +18,7 @@ export const personSchema = z.object({
 });
 
 export const workshopRegistrationSchema = personSchema.extend({
-  workshopId: z.string().uuid(),
+  workshopId: z.guid(),
 });
 
 export const joinRequestSchema = personSchema.extend({
@@ -26,7 +26,7 @@ export const joinRequestSchema = personSchema.extend({
   track: z.enum(["standard", "cuet"], { message: "Choose a course" }),
   planId: z.string().min(1, "Choose a plan"),
   batchId: z.string().uuid("Choose a batch"),
-  workshopId: z.string().uuid().optional().or(z.literal("")).transform((v) => v || null),
+  workshopId: z.guid().optional().or(z.literal("")).transform((v) => v || null),
   consent: z.literal("on", { message: "Please confirm a parent agrees" }),
 });
 

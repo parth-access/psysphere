@@ -58,7 +58,7 @@ export async function createWorkshopAction(_prev: CreateWorkshopState, formData:
   redirect(`/dashboard/workshops/${id}`);
 }
 
-const idSchema = z.string().uuid();
+const idSchema = z.guid();
 
 export async function togglePublishedAction(formData: FormData) {
   await requireRole(["admin"]);

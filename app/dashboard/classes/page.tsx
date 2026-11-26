@@ -152,7 +152,7 @@ export default async function ClassesPage() {
                 featuredCountdownText = "LIVE NOW";
                 isLive = true;
               } else if (diffMinsFeatured > 0 && diffMinsFeatured <= 60) {
-                featuredCountdownText = `Starts in ${diffMinsFeatured} mins`;
+                featuredCountdownText = `Starts in ${diffMinsFeatured} min${diffMinsFeatured === 1 ? "" : "s"}`;
               } else {
                 const dayStr = startsAtFeatured.toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" });
                 const timeStr = startsAtFeatured.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });

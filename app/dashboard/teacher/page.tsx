@@ -162,7 +162,7 @@ export default async function TeacherDashboardPage() {
       countdownText = "Live Now";
     } else if (nextClassStartsInMins > 0 && nextClassStartsInMins <= 15) {
       isNextClassStartsSoon = true;
-      countdownText = `Starts in ${nextClassStartsInMins} mins`;
+      countdownText = `Starts in ${nextClassStartsInMins} min${nextClassStartsInMins === 1 ? "" : "s"}`;
     } else {
       const isToday = start >= todayStart && start <= todayEnd;
       const isTomorrow = (() => {

@@ -154,7 +154,7 @@ export default async function StudentDashboardPage() {
       nextClassCountdown = "Live Now";
       isNextClassLive = true;
     } else if (diffMins > 0 && diffMins <= 60) {
-      nextClassCountdown = `Starts in ${diffMins} mins`;
+      nextClassCountdown = `Starts in ${diffMins} min${diffMins === 1 ? "" : "s"}`;
     } else {
       const isToday = sameIstDay(startsAt, now);
       const isTomorrow = sameIstDay(startsAt, new Date(now.getTime() + 86400000));

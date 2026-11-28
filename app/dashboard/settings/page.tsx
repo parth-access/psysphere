@@ -128,7 +128,7 @@ export default async function SettingsPage({ searchParams }: PageProps) {
                   <div role="progressbar" aria-label="Google Drive space used" aria-valuenow={drivePercent} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-paper-deep">
                     <div className={`h-full rounded-full ${drivePercent >= 80 ? "bg-rose-600" : "bg-forest-800"}`} style={{ width: `${drivePercent}%` }} />
                   </div>
-                  <p className="text-[13px] text-ink-500">Class recordings, which are deleted after 24 hours. This space is shared with {googleConnection?.email}’s Gmail.</p>
+                  <p className="text-[13px] text-ink-500">Class recordings, which stay until a teacher deletes them. This space is shared with {googleConnection?.email}’s Gmail.</p>
                 </div>
               )}
             </DashboardCard>

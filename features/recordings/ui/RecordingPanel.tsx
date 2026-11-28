@@ -94,14 +94,14 @@ function Uploader({ sessionId, note }: { sessionId: string; note?: string }) {
         <Link href="/dashboard/recordings/guide" className="text-sm font-medium text-ink-700 underline underline-offset-2">How to record</Link>
       </div>
       {note && <p className="text-[13px] text-ink-500">{note}</p>}
-      <p className="text-[13px] text-ink-500">MP4, MOV, WebM or MKV, up to {formatBytes(MAX_RECORDING_BYTES)}. Students get 24 hours to watch it.</p>
+      <p className="text-[13px] text-ink-500">MP4, MOV, WebM or MKV, up to {formatBytes(MAX_RECORDING_BYTES)}. Students can watch it until you delete it.</p>
       {paused && <p className="text-sm font-medium text-ink-900">Paused. Choose the same file to carry on from where it stopped.</p>}
       {error && <p role="alert" className="text-sm font-medium text-rose-600">{error}</p>}
     </div>
   );
 }
 
-/** Keeps asking until Drive has finished, so the page changes by itself and the 24 hours start promptly. */
+/** Keeps asking until Drive has finished, so the page changes by itself and students get it promptly. */
 function RefreshWhileProcessing() {
   const router = useRouter();
   useEffect(() => {
@@ -119,7 +119,7 @@ export function RecordingPanel({ sessionId, recording, driveReady, isAdmin }: { 
         <RefreshWhileProcessing />
         <p className="flex items-center gap-2 text-sm text-ink-900">
           <Loader2 className="h-4 w-4 animate-spin text-ink-500" aria-hidden="true" />
-          Google Drive is processing the video, which can take 20 minutes or longer. You can leave this page, and the 24 hours start when it’s ready.
+          Google Drive is processing the video, which can take 20 minutes or longer. You can leave this page, and students get an email when it’s ready.
         </p>
         <DeleteRecording sessionId={sessionId} />
       </div>
@@ -130,7 +130,7 @@ export function RecordingPanel({ sessionId, recording, driveReady, isAdmin }: { 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-sm text-ink-900">
           <Video className="h-4 w-4 text-sage-600" aria-hidden="true" />
-          Live for students until {recording.liveUntil}
+          {recording.liveUntil ? `Live for students until ${recording.liveUntil}` : "Live for students until you delete it"}
         </p>
         <div className="flex flex-wrap items-center gap-4">
           <Link href={`/dashboard/recordings/${sessionId}`} className={`${textButton} text-forest-800`}>Watch</Link>

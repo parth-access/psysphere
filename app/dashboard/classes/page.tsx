@@ -24,7 +24,7 @@ import { getSettings } from "@/src/domains/settings/service";
 
 function recordingSummary(r: Recording | undefined): RecordingSummary {
   if (!r) return { status: "none" };
-  if (isWatchable(r)) return { status: "live", liveUntil: formatIST(r.expiresAt) };
+  if (isWatchable(r)) return { status: "live", liveUntil: r.expiresAt ? formatIST(r.expiresAt) : undefined };
   if (r.status === "ready") return { status: "expired" };
   return { status: r.status };
 }

@@ -10,7 +10,7 @@ const SETUP = [
   <>In <strong>Settings → Output</strong>, set Recording Quality to <strong>High Quality, Medium File Size</strong> and Recording Format to <strong>MP4</strong>. If your version offers <strong>Hybrid MP4</strong>, choose that, because the file survives a crash.</>,
   <>Under <strong>Sources</strong>, add <strong>Screen Capture</strong> or <strong>Display Capture</strong>, and allow it if your computer asks.</>,
   <>Check the <strong>Audio Mixer</strong>: the bars for your microphone and for desktop audio should both move, so students’ questions are recorded too.</>,
-  <>Record five minutes as a test and check the sound and file size. A file over 2 GB can’t be uploaded, so if a full class would be bigger, lower the Recording Quality setting.</>,
+  <>Record five minutes as a test and check the sound and file size. A file over 5 GB can’t be uploaded, so if a full class would be bigger, lower the Recording Quality setting.</>,
 ];
 
 const EACH_CLASS = [

@@ -19,7 +19,7 @@ function Unavailable({ backHref }: { backHref: string }) {
     <div className="space-y-6">
       <PageHeader title="Class recording" />
       <DashboardCard>
-        <p className="text-sm text-ink-700">This recording isn’t available. Recordings are deleted 24 hours after they’re ready.</p>
+        <p className="text-sm text-ink-700">This recording isn’t available. It may have been deleted, or it’s still being processed.</p>
         <Link href={backHref} className="mt-3 inline-flex min-h-9 items-center text-sm font-semibold text-forest-800 underline underline-offset-2">Back to classes</Link>
       </DashboardCard>
     </div>
@@ -58,7 +58,12 @@ export default async function RecordingPage({ params }: { params: Promise<{ sess
         <div aria-hidden="true" className="absolute right-0 top-0 h-14 w-14" />
       </div>
       <p className="text-sm text-ink-700">
-        Available until <strong className="font-semibold text-ink-900">{formatIST(recording.expiresAt)}</strong> ({timeLeftLabel(recording.expiresAt!)}). After that it’s deleted. This recording is for your batch only, so please don’t record or share it.
+        {recording.expiresAt && (
+          <>
+            Available until <strong className="font-semibold text-ink-900">{formatIST(recording.expiresAt)}</strong> ({timeLeftLabel(recording.expiresAt)}). After that it’s deleted.{" "}
+          </>
+        )}
+        This recording is for your batch only, so please don’t record or share it.
       </p>
       <Link href={backHref} className="inline-flex min-h-9 items-center text-sm font-semibold text-forest-800 underline underline-offset-2">Back to classes</Link>
     </div>

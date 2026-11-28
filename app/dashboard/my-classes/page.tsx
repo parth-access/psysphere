@@ -30,7 +30,7 @@ function RecordingLink({ sessionId, recording }: { sessionId: string; recording?
   if (isWatchable(recording)) {
     return (
       <Link href={`/dashboard/recordings/${sessionId}`} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-semibold text-ink-900 hover:bg-paper">
-        <PlayCircle className="h-4 w-4" aria-hidden="true" /> Watch recording · {timeLeftLabel(recording.expiresAt!)}
+        <PlayCircle className="h-4 w-4" aria-hidden="true" /> Watch recording{recording.expiresAt && ` · ${timeLeftLabel(recording.expiresAt)}`}
       </Link>
     );
   }

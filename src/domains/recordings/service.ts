@@ -27,7 +27,7 @@ export async function recordingsFor(sessionIds: string[]) {
   return new Map(rows.map((r) => [r.sessionId, r]));
 }
 
-async function emailBatch(recording: Recording, expiresAt: Date) {
+async function emailBatch(recording: Recording, expiresAt: Date | null) {
   const [session] = await db
     .select({ batchId: classSessions.batchId, title: classSessions.title, batchName: batches.name })
     .from(classSessions)
@@ -46,7 +46,7 @@ async function emailBatch(recording: Recording, expiresAt: Date) {
         studentName: s.name,
         classTitle: session.title,
         batchName: session.batchName,
-        untilText: formatIST(expiresAt),
+        untilText: expiresAt ? formatIST(expiresAt) : null,
         watchUrl: appUrl(`/dashboard/recordings/${recording.sessionId}`),
       },
       recording.id
@@ -66,7 +66,7 @@ async function checkProcessing(recording: Recording, now: Date) {
     await db.update(classRecordings).set({ checkedAt: now }).where(eq(classRecordings.id, recording.id));
     return;
   }
-  const expiresAt = new Date(now.getTime() + RECORDING_HOURS * 3_600_000);
+  const expiresAt = RECORDING_HOURS === null ? null : new Date(now.getTime() + RECORDING_HOURS * 3_600_000);
   // Only one of several pages opened at once gets a row back, so the batch is emailed once.
   const won = await db
     .update(classRecordings)
@@ -89,7 +89,7 @@ async function deleteExpired(recording: Recording, now: Date) {
 }
 
 /**
- * Starts the 24 hours on videos Drive has finished processing, and deletes the ones whose time is up.
+ * Opens videos Drive has finished processing, and deletes any whose watching time is up.
  * Pages call this so it happens promptly; the nightly job catches whatever nobody opened a page for.
  * A problem with Google never stops a page from loading.
  */

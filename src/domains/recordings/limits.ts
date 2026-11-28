@@ -1,7 +1,8 @@
 const GB = 1024 * 1024 * 1024;
 
 export const MAX_RECORDING_BYTES = 2 * GB;
-export const RECORDING_HOURS = 24;
+/** How long students can watch a recording, or null to keep it until a teacher deletes it. */
+export const RECORDING_HOURS: number | null = null;
 export const VIDEO_EXTENSIONS = ["mp4", "mov", "webm", "mkv"];
 
 const MIME_BY_EXTENSION: Record<string, string> = {
@@ -16,9 +17,9 @@ export function videoTypeOf(fileName: string) {
   return MIME_BY_EXTENSION[fileName.split(".").pop()?.toLowerCase() ?? ""] ?? null;
 }
 
-/** The 24 hours end on the clock, whatever has happened to the file in Drive by then. */
+/** A time limit ends on the clock, whatever has happened to the file in Drive by then. No end time means no limit. */
 export function isWatchable(r: { status: string; expiresAt: Date | null }, now = new Date()) {
-  return r.status === "ready" && !!r.expiresAt && r.expiresAt > now;
+  return r.status === "ready" && (!r.expiresAt || r.expiresAt > now);
 }
 
 export function timeLeftLabel(expiresAt: Date, now = new Date()) {

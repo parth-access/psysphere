@@ -113,6 +113,7 @@ export interface RecordingReadyPayload {
   studentName: string;
   classTitle: string;
   batchName: string;
-  untilText: string;
+  /** When it stops being watchable, or null if it stays up. */
+  untilText: string | null;
   watchUrl: string;
 }

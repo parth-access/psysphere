@@ -305,11 +305,11 @@ export function getRecordingReadyTemplate(x: RecordingReadyPayload): string {
     ${eyebrow("Class recording")}
     ${h1("Your class recording is ready")}
     ${p(`Hi ${e(firstName(x.studentName))},`)}
-    ${p(`The recording of <strong style="color:${C.ink900};">${e(x.classTitle)}</strong> (${e(x.batchName)}) is ready to watch until <strong style="color:${C.ink900};">${e(x.untilText)}</strong>. After that it's deleted.`)}
+    ${p(`The recording of <strong style="color:${C.ink900};">${e(x.classTitle)}</strong> (${e(x.batchName)}) is ready to watch${x.untilText ? ` until <strong style="color:${C.ink900};">${e(x.untilText)}</strong>. After that it's deleted.` : ". You can come back to it any time from My classes."}`)}
     ${button(x.watchUrl, "Watch the recording")}
     ${fallbackLink(x.watchUrl)}
     ${signOff}`;
-  return renderBaseEmailLayout("Class recording ready | Saarthi Classes", content, `Watch ${x.classTitle} before ${x.untilText}.`);
+  return renderBaseEmailLayout("Class recording ready | Saarthi Classes", content, x.untilText ? `Watch ${x.classTitle} before ${x.untilText}.` : `Watch ${x.classTitle} whenever you like.`);
 }
 
 /* ------------------------------------------------------------------ */

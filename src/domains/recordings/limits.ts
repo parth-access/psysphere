@@ -1,6 +1,6 @@
 const GB = 1024 * 1024 * 1024;
 
-export const MAX_RECORDING_BYTES = 2 * GB;
+export const MAX_RECORDING_BYTES = 5 * GB;
 /** How long students can watch a recording, or null to keep it until a teacher deletes it. */
 export const RECORDING_HOURS: number | null = null;
 export const VIDEO_EXTENSIONS = ["mp4", "mov", "webm", "mkv"];

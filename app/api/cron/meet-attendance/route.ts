@@ -8,7 +8,7 @@ export const maxDuration = 300;
 /**
  * Called by Vercel Cron every night (see vercel.json). Takes the final Meet attendance for any class
  * nobody opened afterwards. Pages read Meet themselves during and right after class.
- * Also the backstop for class recordings: deletes any past their 24 hours that no page visit has cleared.
+ * Also the backstop for class recordings: finishes Drive checks and deletes any past their watching time that no page visit has cleared.
  */
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;

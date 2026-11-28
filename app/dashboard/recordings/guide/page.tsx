@@ -14,11 +14,11 @@ const SETUP = [
 ];
 
 const EACH_CLASS = [
-  <>Tell students at the start that the class is being recorded and that the batch can watch it for 24 hours. OBS doesn’t notify anyone in the Meet.</>,
+  <>Tell students at the start that the class is being recorded and that the batch will be able to watch it afterwards. OBS doesn’t notify anyone in the Meet.</>,
   <>Press <strong>Start Recording</strong> in OBS, and <strong>Stop Recording</strong> when the class ends.</>,
   <>After class, go to <Link href="/dashboard/classes" className="font-semibold underline underline-offset-2">Classes</Link>, find it under Past Lectures, and choose <strong>Upload recording</strong>.</>,
   <>Keep the page open until the upload finishes. If the connection drops, choose the same file again and it carries on.</>,
-  <>Google Drive then processes the video, which can take 20 minutes or longer. Students get an email when it’s ready, and it’s deleted 24 hours later.</>,
+  <>Google Drive then processes the video, which can take 20 minutes or longer. Students get an email when it’s ready, and it stays up until you delete it.</>,
 ];
 
 function Steps({ steps }: { steps: React.ReactNode[] }) {

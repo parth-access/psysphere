@@ -13,7 +13,7 @@ import { createRazorpayOrder, getRazorpayKeyId } from "@/server/integrations/raz
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Tells the team about money that needs a person: a refund, or an account to finish by hand. */
-async function alertPaymentProblem(subject: string, lines: string[], requestId: string) {
+async function alertPaymentProblem(subject: string, lines: string[], requestId?: string) {
   const html = `<h1>${esc(subject)}</h1>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}
     <p><a href="${appUrl("/dashboard/join-requests")}">Open join requests</a></p>`;
   const r = await emailService.sendAdminAlert(`[Payment] ${subject}`, html, {
@@ -373,7 +373,15 @@ export async function finalizePaidOrder(orderId: string, paymentId: string) {
       .select({ id: joinRequests.id, status: joinRequests.status })
       .from(joinRequests)
       .where(eq(joinRequests.razorpayOrderId, orderId));
-    if (!current) throw new JoinError(`No join request for order ${orderId}.`);
+    if (!current) {
+      // The student sent the join form again (which clears the order) while paying in another tab.
+      console.error(`[joining] Payment ${paymentId} captured for order ${orderId}, which no join request has.`);
+      await alertPaymentProblem("Payment with no join request", [
+        `Razorpay payment ${paymentId} came in for order ${orderId}, but no join request has that order any more.`,
+        "Find the student's request by their email, then refund the payment in the Razorpay dashboard or enrol them by hand.",
+      ]);
+      return { requestId: null, status: "unmatched" as const };
+    }
     if (current.status !== "paid" && current.status !== "enrolled") {
       // Money was taken for a request that was declined (or reset) while the student was paying.
       console.error(`[joining] Payment ${paymentId} captured for ${current.status} request ${current.id}; refund or enrol by hand.`);

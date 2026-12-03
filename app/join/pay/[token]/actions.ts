@@ -25,7 +25,10 @@ export async function confirmPaymentAction(
     return { ok: false as const, message: "We couldn't verify the payment. If money was deducted, it will be confirmed automatically within a few minutes." };
   }
   try {
-    await finalizePaidOrder(payment.razorpay_order_id, payment.razorpay_payment_id);
+    const result = await finalizePaidOrder(payment.razorpay_order_id, payment.razorpay_payment_id);
+    if (result.status === "unmatched") {
+      return { ok: false as const, message: "Payment received, but we hit a problem setting up your account. We'll fix it and email you." };
+    }
     return { ok: true as const };
   } catch (err) {
     console.error("[pay] finalize", err);

@@ -197,22 +197,36 @@ export async function setAttendance(registrationId: string, attended: boolean) {
     .where(eq(workshopRegistrations.id, registrationId));
 }
 
+/** Resend allows 10 requests a second, so bulk emails go one at a time with a short pause. */
+const EMAIL_GAP_MS = 600;
+
+async function sendOneByOne<T>(items: T[], send: (item: T) => Promise<{ success: boolean }>) {
+  let sent = 0;
+  for (const [i, item] of items.entries()) {
+    if (i > 0) await new Promise((r) => setTimeout(r, EMAIL_GAP_MS));
+    try {
+      if ((await send(item)).success) sent++;
+    } catch (err) {
+      console.error("[workshops] email failed:", err);
+    }
+  }
+  return sent;
+}
+
 export async function sendWorkshopReminders(id: string) {
   const data = await getWorkshopWithRegistrations(id);
   if (!data) throw new WorkshopError("Workshop not found.");
   const { workshop: w, registrations } = data;
   const whenText = formatWorkshopTime(w.startsAt, w.endsAt);
-  const results = await Promise.allSettled(
-    registrations.map((r) =>
-      emailService.sendWorkshopReminder(
-        r.email,
-        { studentName: r.studentName, workshopTitle: w.title, whenText, meetingUrl: w.meetingUrl },
-        r.id
-      )
+  const sent = await sendOneByOne(registrations, (r) =>
+    emailService.sendWorkshopReminder(
+      r.email,
+      { studentName: r.studentName, workshopTitle: w.title, whenText, meetingUrl: w.meetingUrl },
+      r.id
     )
   );
   await db.update(workshops).set({ remindersSentAt: new Date() }).where(eq(workshops.id, id));
-  return { sent: results.filter((r) => r.status === "fulfilled" && r.value.success).length, total: registrations.length };
+  return { sent, total: registrations.length };
 }
 
 /** After the workshop: invite registrants (optionally only those who attended) to join a batch. */
@@ -221,19 +235,17 @@ export async function sendJoinInvites(id: string, onlyAttended: boolean) {
   if (!data) throw new WorkshopError("Workshop not found.");
   const { workshop: w } = data;
   const targets = data.registrations.filter((r) => !onlyAttended || r.attended);
-  const results = await Promise.allSettled(
-    targets.map((r) =>
-      emailService.sendWorkshopJoinInvite(
-        r.email,
-        {
-          studentName: r.studentName,
-          workshopTitle: w.title,
-          joinUrl: appUrl(`/join?workshop=${w.id}&class=${r.classLevel}`),
-        },
-        r.id
-      )
+  const sent = await sendOneByOne(targets, (r) =>
+    emailService.sendWorkshopJoinInvite(
+      r.email,
+      {
+        studentName: r.studentName,
+        workshopTitle: w.title,
+        joinUrl: appUrl(`/join?workshop=${w.id}&class=${r.classLevel}`),
+      },
+      r.id
     )
   );
   await db.update(workshops).set({ joinInvitesSentAt: new Date() }).where(eq(workshops.id, id));
-  return { sent: results.filter((r) => r.status === "fulfilled" && r.value.success).length, total: targets.length };
+  return { sent, total: targets.length };
 }

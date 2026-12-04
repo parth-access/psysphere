@@ -61,16 +61,18 @@ export async function GET(req: NextRequest) {
     // 3. Exchange auth code for tokens and get the connected email
     const { email, tokens } = await exchangeCode(code);
 
-    // 4. Securely persist in the database (enforcing one active system credential)
-    await db.delete(googleCredentials);
-    await db.insert(googleCredentials).values({
-      accountEmail: email,
-      accessToken: tokens.access_token || null,
-      refreshToken: tokens.refresh_token!,
-      expiresAt: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
-      scopes: tokens.scope || "",
-      createdAt: new Date(),
-      updatedAt: new Date(),
+    // 4. Replace the one saved connection; in one transaction so a failed save keeps the old one
+    await db.transaction(async (tx) => {
+      await tx.delete(googleCredentials);
+      await tx.insert(googleCredentials).values({
+        accountEmail: email,
+        accessToken: tokens.access_token || null,
+        refreshToken: tokens.refresh_token!,
+        expiresAt: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
+        scopes: tokens.scope || "",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
     });
 
     return NextResponse.redirect(

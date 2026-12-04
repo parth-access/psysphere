@@ -2,7 +2,6 @@ import { requireRole } from "@/server/authorization/requireRole";
 import { getAuthorizationUrl } from "@/server/integrations/google";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { v4 as uuidv4 } from "uuid";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +10,7 @@ export async function GET() {
     // Only admins are authorized to link the institutional Google account
     await requireRole(["admin"]);
 
-    const state = uuidv4();
+    const state = crypto.randomUUID();
     const cookieStore = await cookies();
     cookieStore.set("google_oauth_state", state, {
       httpOnly: true,

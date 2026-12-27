@@ -68,7 +68,7 @@ async function saveAttendance(formData: FormData) {
           set: { status: row.status, source: "manual", markedBy: me.id, markedAt: now, updatedAt: now },
         });
     }
-    if (session.status === "scheduled" && session.startsAt < new Date()) {
+    if (session.status === "scheduled" && session.endsAt <= new Date()) {
       await tx.update(classSessions).set({ status: "completed", updatedAt: new Date() }).where(eq(classSessions.id, sessionId));
     }
   });

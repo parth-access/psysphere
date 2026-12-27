@@ -148,7 +148,8 @@ export async function syncMeetAttendance(sessionId: string): Promise<SyncResult>
   const callEnd = callOver ? Math.max(...records.map((r) => new Date(r.endTime!).getTime())) : now.getTime();
   const from = new Date(Math.max(session.startsAt.getTime(), callStart));
   const to = new Date(Math.min(session.endsAt.getTime(), callEnd, now.getTime()));
-  const classOver = now >= session.endsAt || callOver;
+  // An empty call doesn't end the class: it may be a test call before it, or everyone briefly dropping out.
+  const classOver = now >= session.endsAt;
 
   const roster = await db
     .select({ id: profiles.id, name: profiles.fullName, googleUserId: profiles.googleUserId })

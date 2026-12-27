@@ -60,7 +60,7 @@ export async function sendWeeklyReports(now = new Date()) {
         .from(evaluations)
         .innerJoin(assignmentAttempts, eq(assignmentAttempts.id, evaluations.assignmentAttemptId))
         .innerJoin(assignments, eq(assignments.id, assignmentAttempts.assignmentId))
-        .where(and(eq(assignmentAttempts.studentProfileId, st.id), isNotNull(assignments.resultsPublishedAt), gte(assignments.resultsPublishedAt, weekAgo)));
+        .where(and(eq(assignmentAttempts.studentProfileId, st.id), eq(assignments.batchId, st.batchId), isNotNull(assignments.resultsPublishedAt), gte(assignments.resultsPublishedAt, weekAgo)));
 
       const open = await db
         .select({ id: assignments.id, title: assignments.title, dueAt: assignments.dueAt })

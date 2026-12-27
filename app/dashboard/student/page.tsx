@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
 import { studentProfiles } from "@/db/schema/core/studentProfiles";
@@ -40,11 +40,11 @@ export default async function StudentDashboardPage() {
   
   // 1. Find Student Profile
   // Round 1: everything that only needs the student's id, together.
-  const [[studentProfile], attendanceRows, attemptRows, [enrolled]] = await Promise.all([
+  const [[studentProfile], attendanceRows, attemptRows, enrolled] = await Promise.all([
     db.select().from(studentProfiles).where(eq(studentProfiles.profileId, profile.id)),
     db.select().from(attendance).where(eq(attendance.studentProfileId, profile.id)),
     db.select().from(assignmentAttempts).where(eq(assignmentAttempts.studentProfileId, profile.id)),
-    // The active enrollment's batch with its teacher, in one query.
+    // Every active batch with its teacher, in one query. The first one joined comes first.
     db
       .select({
         id: batches.id,
@@ -59,19 +59,21 @@ export default async function StudentDashboardPage() {
       .innerJoin(batches, eq(batches.id, enrollments.batchId))
       .leftJoin(profiles, eq(batches.teacherId, profiles.id))
       .where(and(eq(enrollments.studentProfileId, profile.id), eq(enrollments.status, "active")))
-      .limit(1),
+      .orderBy(enrollments.enrolledAt),
   ]);
 
-  const batchInfo: any = studentProfile ? enrolled ?? null : null;
+  const myBatches = studentProfile ? enrolled : [];
+  const batchIds = myBatches.map((b) => b.id);
+  const batchOf = new Map(myBatches.map((b) => [b.id, b]));
   const studentAttendance: any[] = studentProfile ? attendanceRows : [];
   const studentAttempts: any[] = studentProfile ? attemptRows : [];
 
-  // Round 2: what needs the batch, together.
-  const [allSessions, studentAssignments, liveQuizzes]: [any[], any[], Awaited<ReturnType<typeof openQuizzesFor>>] = batchInfo
+  // Round 2: what needs the batches, together.
+  const [allSessions, studentAssignments, liveQuizzes]: [any[], any[], Awaited<ReturnType<typeof openQuizzesFor>>] = batchIds.length
     ? await Promise.all([
-        db.select().from(classSessions).where(eq(classSessions.batchId, batchInfo.id)).orderBy(classSessions.startsAt),
-        db.select().from(assignments).where(eq(assignments.batchId, batchInfo.id)).orderBy(desc(assignments.dueAt)),
-        openQuizzesFor([batchInfo.id], profile.id),
+        db.select().from(classSessions).where(inArray(classSessions.batchId, batchIds)).orderBy(classSessions.startsAt),
+        db.select().from(assignments).where(inArray(assignments.batchId, batchIds)).orderBy(desc(assignments.dueAt)),
+        openQuizzesFor(batchIds, profile.id),
       ])
     : [[], [], []];
 
@@ -89,6 +91,7 @@ export default async function StudentDashboardPage() {
   completedSessions.sort((a, b) => new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime());
 
   const nextClass = activeSessions[0] || null;
+  const nextClassBatch = nextClass ? batchOf.get(nextClass.batchId) : undefined;
 
   // Find pending upcoming assignments (due in the future and not yet submitted)
   const pendingAssignments = studentAssignments.filter((asm) => {
@@ -267,7 +270,7 @@ export default async function StudentDashboardPage() {
                         {nextClassCountdown}
                       </span>
                       <span className="text-[10px] font-bold px-2.5 py-0.5 bg-paper-deep text-ink-700 rounded-md uppercase tracking-wider">
-                        {batchInfo?.name || "Psychology Batch"}
+                        {nextClassBatch?.name || "Psychology Batch"}
                       </span>
                     </div>
 
@@ -278,10 +281,10 @@ export default async function StudentDashboardPage() {
                           <span className="text-ink-500">Topic:</span>
                           <strong className="font-semibold text-ink-700">{nextClass.topicTitle}</strong>
                         </span>
-                        {batchInfo?.teacherName && (
+                        {nextClassBatch?.teacherName && (
                           <span className="flex items-center gap-1 border-l border-line pl-4">
                             <span className="text-ink-500">Teacher:</span>
-                            <span className="font-medium text-ink-700">{batchInfo.teacherName}</span>
+                            <span className="font-medium text-ink-700">{nextClassBatch.teacherName}</span>
                           </span>
                         )}
                       </div>
@@ -380,7 +383,7 @@ export default async function StudentDashboardPage() {
                             {isLive ? "Live Now" : "Upcoming"}
                           </span>
                           <span className="text-[10px] font-semibold text-ink-500">
-                            {batchInfo?.name}
+                            {batchOf.get(cls.batchId)?.name}
                           </span>
                         </div>
                         <h4 className="text-sm font-bold text-ink-900 leading-snug">{cls.title}</h4>
@@ -539,8 +542,8 @@ export default async function StudentDashboardPage() {
                 </div>
 
                 {/* Metr 4: Current Batch Cohort */}
-                {batchInfo && (
-                  <div className="space-y-3 pt-1">
+                {myBatches.map((batchInfo) => (
+                  <div key={batchInfo.id} className="space-y-3 pt-1">
                     <div>
                       <span className="block text-[10px] font-bold text-ink-500 uppercase tracking-wider mb-1">Your Academic Batch</span>
                       <p className="text-xs font-bold text-ink-900 leading-snug">{batchInfo.name}</p>
@@ -568,7 +571,7 @@ export default async function StudentDashboardPage() {
                       </div>
                     </div>
                   </div>
-                )}
+                ))}
               </div>
 
             </div>

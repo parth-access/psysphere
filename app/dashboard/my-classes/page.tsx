@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, or } from "drizzle-orm";
 import Link from "next/link";
 import { ListChecks, PlayCircle, Video } from "lucide-react";
 import { db } from "@/db";
@@ -55,7 +55,7 @@ export default async function MyClassesPage() {
   const [, ids] = await Promise.all([settleRecordings(), visibleBatchIds(me)]);
   const batchIds = ids === "all" ? [] : ids;
   const now = new Date();
-  const soon = new Date(now.getTime() - 90 * 60_000); // keep a class "upcoming" until 90 min after start
+  const soon = new Date(now.getTime() - 90 * 60_000); // a class stays "upcoming" until it ends, and for at least 90 min after it starts
 
   if (batchIds.length === 0) {
     return (
@@ -71,14 +71,14 @@ export default async function MyClassesPage() {
       .select({ s: classSessions, batchName: batches.name })
       .from(classSessions)
       .innerJoin(batches, eq(batches.id, classSessions.batchId))
-      .where(and(inArray(classSessions.batchId, batchIds), gt(classSessions.startsAt, soon)))
+      .where(and(inArray(classSessions.batchId, batchIds), or(gt(classSessions.startsAt, soon), gt(classSessions.endsAt, now))))
       .orderBy(asc(classSessions.startsAt))
       .limit(20),
     db
       .select({ s: classSessions, batchName: batches.name })
       .from(classSessions)
       .innerJoin(batches, eq(batches.id, classSessions.batchId))
-      .where(and(inArray(classSessions.batchId, batchIds), lte(classSessions.startsAt, soon)))
+      .where(and(inArray(classSessions.batchId, batchIds), lte(classSessions.startsAt, soon), lte(classSessions.endsAt, now)))
       .orderBy(desc(classSessions.startsAt))
       .limit(40),
     db.select({ sessionId: attendance.sessionId, status: attendance.status }).from(attendance).where(eq(attendance.studentProfileId, me.id)),

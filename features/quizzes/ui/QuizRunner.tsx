@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, Loader2, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { submitQuizAction } from "@/app/dashboard/quiz/actions";
 import { Countdown } from "./Countdown";
+import { WatchQuizClose } from "./WatchQuizClose";
 
 /** What a student sees of a question while the quiz is open: no right answer, no explanation. */
 export type OpenQuestion = { id: string; prompt: string; options: { id: string; text: string }[] };
@@ -59,7 +60,10 @@ export function QuizRunner({ quizId, closesAt, questions }: { quizId: string; cl
   const send = useCallback(() => {
     setError(null);
     startSending(async () => {
-      const result = await submitQuizAction({ quizId, answers: answersRef.current });
+      // Without this, a dropped connection would replace the quiz with an error page.
+      const result = await submitQuizAction({ quizId, answers: answersRef.current }).catch(() => ({
+        error: "Your answers didn’t send. Check your connection and press Send answers again.",
+      }));
       if ("error" in result) {
         setError(result.error);
         return;
@@ -87,6 +91,7 @@ export function QuizRunner({ quizId, closesAt, questions }: { quizId: string; cl
 
   return (
     <div className="space-y-4">
+      <WatchQuizClose quizId={quizId} onClose={send} />
       <div className="sticky top-16 z-10 -mx-4 flex items-center justify-between gap-3 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border lg:top-0">
         <p className="flex items-center gap-2 font-semibold text-ink-900">
           <Timer className="h-4 w-4 text-forest-800" aria-hidden="true" />

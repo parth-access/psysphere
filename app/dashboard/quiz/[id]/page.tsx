@@ -7,6 +7,7 @@ import { visibleBatchIds } from "@/server/authorization/access";
 import { getSessionUser } from "@/server/authorization/getProfile";
 import { PageHeader } from "@/features/dashboard/ui/PageHeader";
 import { Countdown } from "@/features/quizzes/ui/Countdown";
+import { WatchQuizClose } from "@/features/quizzes/ui/WatchQuizClose";
 import { QuizRunner } from "@/features/quizzes/ui/QuizRunner";
 import { QuestionBreakdown } from "@/features/quizzes/ui/QuestionBreakdown";
 import { QuizPractice } from "@/features/quizzes/ui/QuizPractice";
@@ -61,6 +62,7 @@ export default async function StudentQuizPage({ params }: { params: Promise<{ id
     return (
       <div className="mx-auto max-w-2xl space-y-4">
         {header}
+        <WatchQuizClose quizId={row.quiz.id} />
         <div role="status" className="rounded-2xl border border-forest-700 bg-forest-50 p-6 text-center">
           <CheckCircle2 className="mx-auto h-10 w-10 text-forest-800" aria-hidden="true" />
           <p className="mt-2 font-serif text-2xl text-ink-900">Answers sent</p>

@@ -7,6 +7,7 @@ import { and, eq, gt, inArray, or, sql, count } from "drizzle-orm";
 import { emailService } from "../email/service";
 import { provisionStudent } from "../onboarding/service";
 import { findPlan, type ClassLevel, type Track } from "./plans";
+import { holdsSeat } from "./seats";
 import { newPayToken, hashToken, appUrl } from "./tokens";
 import { createRazorpayOrder, getRazorpayKeyId } from "@/server/integrations/razorpay";
 
@@ -178,7 +179,7 @@ export async function createJoinRequest(input: CreateJoinRequestInput): Promise<
 
   if (batch.joinMode === "open" || existing?.status === "approved") {
     // Pay straight away.
-    if (existing?.status !== "approved") await assertSeatAvailable(batch);
+    if (!holdsSeat(existing)) await assertSeatAvailable(batch);
     const token = newPayToken();
     const values = {
       ...details,
@@ -244,7 +245,7 @@ export async function approveJoinRequest(id: string, adminId: string) {
     throw new JoinError(`This request is already ${req.status}.`);
   }
   const batch = await getJoinableBatch(req.batchId);
-  if (req.status === "pending") await assertSeatAvailable(batch);
+  if (!holdsSeat(req)) await assertSeatAvailable(batch);
 
   const token = newPayToken();
   await db

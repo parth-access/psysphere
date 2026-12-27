@@ -10,6 +10,7 @@ import { assignments } from "@/db/schema/academic/assignments";
 import { assignmentAttempts } from "@/db/schema/academic/assignmentAttempts";
 import { evaluations } from "@/db/schema/academic/evaluations";
 import { tests, testQuestions, testAttempts } from "@/db/schema/academic/tests";
+import { reportStart } from "./window";
 import { finalizeExpiredFor } from "../tests/service";
 import { emailService } from "../email/service";
 import { getSettings } from "../settings/service";
@@ -32,6 +33,7 @@ export async function sendWeeklyReports(now = new Date()) {
       parentEmail: studentProfiles.guardianEmail,
       batchId: batches.id,
       batchName: batches.name,
+      enrolledAt: enrollments.enrolledAt,
     })
     .from(enrollments)
     .innerJoin(profiles, eq(profiles.id, enrollments.studentProfileId))
@@ -43,10 +45,11 @@ export async function sendWeeklyReports(now = new Date()) {
   let failed = 0;
   for (const st of students) {
     try {
+      const since = reportStart(weekAgo, st.enrolledAt);
       const sessions = await db
         .select({ id: classSessions.id })
         .from(classSessions)
-        .where(and(eq(classSessions.batchId, st.batchId), gte(classSessions.startsAt, weekAgo), lt(classSessions.startsAt, now)));
+        .where(and(eq(classSessions.batchId, st.batchId), gte(classSessions.startsAt, since), lt(classSessions.startsAt, now)));
       const att = sessions.length
         ? await db.select({ status: attendance.status }).from(attendance)
             .where(and(eq(attendance.studentProfileId, st.id), inArray(attendance.sessionId, sessions.map((s) => s.id))))
@@ -62,7 +65,7 @@ export async function sendWeeklyReports(now = new Date()) {
       const open = await db
         .select({ id: assignments.id, title: assignments.title, dueAt: assignments.dueAt })
         .from(assignments)
-        .where(and(eq(assignments.batchId, st.batchId), gte(assignments.dueAt, weekAgo), lt(assignments.dueAt, weekAhead)));
+        .where(and(eq(assignments.batchId, st.batchId), gte(assignments.dueAt, since), lt(assignments.dueAt, weekAhead)));
       const submitted = open.length
         ? new Set((await db.select({ id: assignmentAttempts.assignmentId }).from(assignmentAttempts)
             .where(and(eq(assignmentAttempts.studentProfileId, st.id), inArray(assignmentAttempts.assignmentId, open.map((o) => o.id))))).map((r) => r.id))
@@ -79,7 +82,7 @@ export async function sendWeeklyReports(now = new Date()) {
       const closedTests = await db
         .select({ id: tests.id, title: tests.title, marksPerCorrect: tests.marksPerCorrect })
         .from(tests)
-        .where(and(eq(tests.batchId, st.batchId), isNotNull(tests.publishedAt), gte(tests.closesAt, weekAgo), lt(tests.closesAt, now)));
+        .where(and(eq(tests.batchId, st.batchId), isNotNull(tests.publishedAt), gte(tests.closesAt, since), lt(tests.closesAt, now)));
       await finalizeExpiredFor(closedTests.map((t) => t.id), now);
       const testResults = [];
       for (const t of closedTests) {

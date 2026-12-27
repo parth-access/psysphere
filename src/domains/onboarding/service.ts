@@ -137,10 +137,15 @@ export async function provisionStudent(input: ProvisionStudentInput): Promise<Pr
       .values({ studentProfileId: uid, batchId: input.batchId, status: "active" })
       .onConflictDoNothing({ target: [enrollments.studentProfileId, enrollments.batchId] });
 
-    // Re-activate if they had dropped out of this batch before
+    // Re-activate if they had dropped out of this batch before; their time in the batch starts again now
     await tx
       .update(enrollments)
-      .set({ status: "active", leftAt: null, updatedAt: new Date() })
+      .set({
+        status: "active",
+        enrolledAt: sql`case when ${enrollments.status} = 'active' then ${enrollments.enrolledAt} else now() end`,
+        leftAt: null,
+        updatedAt: new Date(),
+      })
       .where(and(eq(enrollments.studentProfileId, uid), eq(enrollments.batchId, input.batchId)));
   });
 

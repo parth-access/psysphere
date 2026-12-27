@@ -118,10 +118,11 @@ export default async function ClassesPage() {
 
             {(() => {
               const now = new Date();
+              // The query gives the latest class first; here the soonest one leads.
               const activeSessions = sessions.filter(cls => {
                 const endsAt = new Date(cls.endsAt);
                 return cls.status !== "cancelled" && cls.status !== "completed" && endsAt > now;
-              });
+              }).reverse();
 
               if (activeSessions.length === 0) {
                 return (

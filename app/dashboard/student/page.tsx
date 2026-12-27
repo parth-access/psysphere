@@ -234,10 +234,9 @@ export default async function StudentDashboardPage() {
           
           {/* 2. TODAY'S FOCUS */}
           <StudentTodaysFocus 
-            nextClassTitle={nextClass?.title}
-            nextClassTopic={nextClass?.topicTitle}
-            firstAssignmentTitle={pendingAssignments[0]?.title}
-            lastCompletedClassTitle={completedSessions[0]?.title}
+            nextClass={nextClass ? { id: nextClass.id, title: nextClass.title, topic: nextClass.topicTitle } : undefined}
+            firstAssignment={pendingAssignments[0] && { id: pendingAssignments[0].id, title: pendingAssignments[0].title }}
+            lastCompletedClass={completedSessions[0] && { id: completedSessions[0].id, title: completedSessions[0].title }}
           />
 
           {/* 3. NEXT LECTURE */}

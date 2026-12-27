@@ -11,184 +11,89 @@ interface Task {
 }
 
 interface StudentTodaysFocusProps {
-  nextClassTitle?: string;
-  nextClassTopic?: string;
-  firstAssignmentTitle?: string;
-  lastCompletedClassTitle?: string;
+  nextClass?: { id: string; title: string; topic: string };
+  firstAssignment?: { id: string; title: string };
+  lastCompletedClass?: { id: string; title: string };
 }
 
-export function StudentTodaysFocus({
-  nextClassTitle,
-  nextClassTopic,
-  firstAssignmentTitle,
-  lastCompletedClassTitle,
-}: StudentTodaysFocusProps) {
-  const [tasks, setTasks] = useState<Task[]>([]);
+/** Only what the student did is kept: which suggestions they ticked or removed, and the tasks they wrote. */
+type Saved = { done: string[]; removed: string[]; own: Task[] };
+
+const KEY = "saarthi_student_focus";
+const NOTHING: Saved = { done: [], removed: [], own: [] };
+
+function readSaved(): Saved {
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved) return { ...NOTHING, ...JSON.parse(saved) };
+    // Older versions kept the whole list, suggestions included. Only the student's own tasks are still wanted.
+    const old = localStorage.getItem("saarthi_student_focus_tasks") || localStorage.getItem("psysphere_student_focus_tasks");
+    return old ? { ...NOTHING, own: (JSON.parse(old) as Task[]).filter((t) => t.category === "Personal Focus") } : NOTHING;
+  } catch {
+    return NOTHING;
+  }
+}
+
+/** Ids name the class or assignment, so a tick for one class doesn't carry over to the next. */
+function suggestionsFor({ nextClass, firstAssignment, lastCompletedClass }: StudentTodaysFocusProps): Omit<Task, "completed">[] {
+  const list: Omit<Task, "completed">[] = [];
+  if (nextClass) {
+    list.push({ id: `attend:${nextClass.id}`, text: `Attend Psychology Lecture: ${nextClass.title}`, category: "Lecture" });
+    list.push({ id: `prep:${nextClass.id}`, text: `Pre-read chapter notes on "${nextClass.topic}"`, category: "Preparation" });
+  }
+  if (firstAssignment) list.push({ id: `submit:${firstAssignment.id}`, text: `Work on assignment: ${firstAssignment.title}`, category: "Coursework" });
+  if (lastCompletedClass) list.push({ id: `review:${lastCompletedClass.id}`, text: `Review last lecture slides for: ${lastCompletedClass.title}`, category: "Review" });
+  if (list.length === 0) {
+    list.push({ id: "read-psy", text: "Read Psychology Chapter 4: Human Development", category: "Self-Study" });
+    list.push({ id: "mindfulness", text: "Practice daily mindful breathing & take revision notes", category: "Mindfulness" });
+  }
+  return list;
+}
+
+export function StudentTodaysFocus(props: StudentTodaysFocusProps) {
+  const [saved, setSaved] = useState<Saved>(NOTHING);
   const [newTaskText, setNewTaskText] = useState("");
 
-  const getDefaultTasks = (): Task[] => {
-    const list: Task[] = [];
-    
-    if (nextClassTitle) {
-      list.push({
-        id: "class-attend",
-        text: `Attend Psychology Lecture: ${nextClassTitle}`,
-        completed: false,
-        category: "Lecture",
-      });
-    }
-
-    if (nextClassTopic) {
-      list.push({
-        id: "class-prep",
-        text: `Pre-read chapter notes on "${nextClassTopic}"`,
-        completed: false,
-        category: "Preparation",
-      });
-    }
-
-    if (firstAssignmentTitle) {
-      list.push({
-        id: "assignment-submit",
-        text: `Work on assignment: ${firstAssignmentTitle}`,
-        completed: false,
-        category: "Coursework",
-      });
-    }
-
-    if (lastCompletedClassTitle) {
-      list.push({
-        id: "class-review",
-        text: `Review last lecture slides for: ${lastCompletedClassTitle}`,
-        completed: false,
-        category: "Review",
-      });
-    }
-
-    // Default general motivation tasks if empty
-    if (list.length === 0) {
-      list.push({
-        id: "read-psy",
-        text: "Read Psychology Chapter 4: Human Development",
-        completed: false,
-        category: "Self-Study",
-      });
-      list.push({
-        id: "mindfulness",
-        text: "Practice daily mindful breathing & take revision notes",
-        completed: false,
-        category: "Mindfulness",
-      });
-    }
-
-    return list;
-  };
-
-  // Load from local storage on mount
+  // Runs after hydration, so the server's and the device's first markup match.
   useEffect(() => {
-    const list: Task[] = [];
-    
-    if (nextClassTitle) {
-      list.push({
-        id: "class-attend",
-        text: `Attend Psychology Lecture: ${nextClassTitle}`,
-        completed: false,
-        category: "Lecture",
-      });
-    }
+    setSaved(readSaved()); // eslint-disable-line react-hooks/set-state-in-effect
+  }, []);
 
-    if (nextClassTopic) {
-      list.push({
-        id: "class-prep",
-        text: `Pre-read chapter notes on "${nextClassTopic}"`,
-        completed: false,
-        category: "Preparation",
-      });
-    }
+  const suggestions = suggestionsFor(props);
+  const tasks: Task[] = [
+    ...suggestions.filter((t) => !saved.removed.includes(t.id)).map((t) => ({ ...t, completed: saved.done.includes(t.id) })),
+    ...saved.own,
+  ];
 
-    if (firstAssignmentTitle) {
-      list.push({
-        id: "assignment-submit",
-        text: `Work on assignment: ${firstAssignmentTitle}`,
-        completed: false,
-        category: "Coursework",
-      });
+  const save = (next: Saved) => {
+    setSaved(next);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(next));
+    } catch {
+      // Private windows can refuse storage. The list still works until the page is closed.
     }
-
-    if (lastCompletedClassTitle) {
-      list.push({
-        id: "class-review",
-        text: `Review last lecture slides for: ${lastCompletedClassTitle}`,
-        completed: false,
-        category: "Review",
-      });
-    }
-
-    // Default general motivation tasks if empty
-    if (list.length === 0) {
-      list.push({
-        id: "read-psy",
-        text: "Read Psychology Chapter 4: Human Development",
-        completed: false,
-        category: "Self-Study",
-      });
-      list.push({
-        id: "mindfulness",
-        text: "Practice daily mindful breathing & take revision notes",
-        completed: false,
-        category: "Mindfulness",
-      });
-    }
-
-    const saved = localStorage.getItem("saarthi_student_focus_tasks") || localStorage.getItem("psysphere_student_focus_tasks");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        setTimeout(() => setTasks(parsed), 0);
-      } catch (e) {
-        setTimeout(() => setTasks(list), 0);
-      }
-    } else {
-      setTimeout(() => setTasks(list), 0);
-    }
-  }, [nextClassTitle, nextClassTopic, firstAssignmentTitle, lastCompletedClassTitle]);
-
-  // Save to local storage on change
-  const saveTasks = (newTasks: Task[]) => {
-    setTasks(newTasks);
-    localStorage.setItem("saarthi_student_focus_tasks", JSON.stringify(newTasks));
   };
+
+  const isOwn = (id: string) => saved.own.some((t) => t.id === id);
 
   const handleToggle = (id: string) => {
-    const updated = tasks.map((task) =>
-      task.id === id ? { ...task, completed: !task.completed } : task
-    );
-    saveTasks(updated);
+    if (isOwn(id)) save({ ...saved, own: saved.own.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)) });
+    else save({ ...saved, done: saved.done.includes(id) ? saved.done.filter((d) => d !== id) : [...saved.done, id] });
   };
 
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTaskText.trim()) return;
-
-    const newTask: Task = {
-      id: Date.now().toString(),
-      text: newTaskText.trim(),
-      completed: false,
-      category: "Personal Focus",
-    };
-
-    saveTasks([...tasks, newTask]);
+    save({ ...saved, own: [...saved.own, { id: Date.now().toString(), text: newTaskText.trim(), completed: false, category: "Personal Focus" }] });
     setNewTaskText("");
   };
 
   const handleDeleteTask = (id: string) => {
-    const updated = tasks.filter((task) => task.id !== id);
-    saveTasks(updated);
+    if (isOwn(id)) save({ ...saved, own: saved.own.filter((t) => t.id !== id) });
+    else save({ ...saved, removed: [...saved.removed, id] });
   };
 
-  const handleResetDefaults = () => {
-    saveTasks(getDefaultTasks());
-  };
+  const handleResetDefaults = () => save({ ...saved, done: [], removed: [] });
 
   const completedCount = tasks.filter((t) => t.completed).length;
 

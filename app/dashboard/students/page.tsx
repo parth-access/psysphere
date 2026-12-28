@@ -6,13 +6,17 @@ import { EmptyState } from "@/features/dashboard/ui/EmptyState";
 import { Inbox } from "lucide-react";
 import { StatusBadge } from "@/features/dashboard/ui/StatusBadge";
 import { studentRepository } from "@/src/domains/users/repository";
+import { PAGE_SIZE, Pager, pageFrom } from "@/features/dashboard/ui/Pager";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
 
-export default async function StudentsPage() {
+export default async function StudentsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   await enforcePageRole([ROLES.ADMIN]);
-  const studentsData = await studentRepository.findAllStudents();
+  const page = pageFrom((await searchParams).page);
+  const { rows: studentsData, total } = await studentRepository.findStudents(page, PAGE_SIZE);
+  if (page > 1 && studentsData.length === 0) redirect("/dashboard/students");
 
   const columns = [
     { header: "Student Name", accessorKey: "fullName" as const, className: "font-medium text-ink-900" },
@@ -39,6 +43,7 @@ export default async function StudentsPage() {
       <DashboardCard>
         <DataTable emptyState={<EmptyState icon={<Inbox />} title="No enrolled students" description="Students will appear here once their admission is confirmed and they complete onboarding." />} data={studentsData} columns={columns} />
       </DashboardCard>
+      <Pager path="/dashboard/students" page={page} total={total} />
     </div>
   );
 }

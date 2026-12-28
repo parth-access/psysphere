@@ -12,6 +12,9 @@ export class GoogleIntegrationError extends Error {
   }
 }
 
+/** How long one call to Google may take before it counts as failed. */
+export const GOOGLE_TIMEOUT_MS = 15_000;
+
 /** The one Google account allowed to connect; events and Meet links are created in its calendar. */
 export function calendarAccount(): string {
   return (process.env.GOOGLE_CALENDAR_ACCOUNT || "classes.saarthilife@gmail.com").toLowerCase();
@@ -46,7 +49,8 @@ export function getOAuth2Client() {
     );
   }
 
-  return new google.auth.OAuth2(clientId, clientSecret, redirectUri);
+  // The timeout covers every Google call made through this client, so a slow Google can't hang a page.
+  return new google.auth.OAuth2({ clientId, clientSecret, redirectUri, transporterOptions: { timeout: GOOGLE_TIMEOUT_MS } });
 }
 
 /** Read-only access to the institute account's Meet calls: who joined each class and when. */

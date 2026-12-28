@@ -1,5 +1,5 @@
 import { google } from "googleapis";
-import { GoogleIntegrationError, getConnectedClient, hasDriveScope } from "./google";
+import { GOOGLE_TIMEOUT_MS, GoogleIntegrationError, getConnectedClient, hasDriveScope } from "./google";
 
 async function driveConnection() {
   const connection = await getConnectedClient();
@@ -44,6 +44,7 @@ export async function startDriveUpload(p: { name: string; mimeType: string; byte
       origin: p.origin,
     },
     body: JSON.stringify({ name: p.name, mimeType: p.mimeType, appProperties: { saarthiSessionId: p.sessionId } }),
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
   });
   const uploadUrl = res.headers.get("location");
   if (!res.ok || !uploadUrl) throw new GoogleIntegrationError(`Drive refused the upload (${res.status}).`);

@@ -36,25 +36,32 @@ export class JoinError extends Error {
 /* Batches & seats                                                     */
 /* ------------------------------------------------------------------ */
 
-/** Seats taken = active students + approved requests still inside their payment window + paid requests. */
-async function seatsTaken(batchId: string): Promise<number> {
-  const [enrolled] = await db
-    .select({ n: count() })
-    .from(enrollments)
-    .where(and(eq(enrollments.batchId, batchId), eq(enrollments.status, "active")));
-  const [held] = await db
-    .select({ n: count() })
-    .from(joinRequests)
-    .where(
-      and(
-        eq(joinRequests.batchId, batchId),
-        or(
-          eq(joinRequests.status, "paid"),
-          and(eq(joinRequests.status, "approved"), gt(joinRequests.payTokenExpiresAt, new Date()))
+/** Seats taken in each batch = active students + approved requests still inside their payment window + paid requests. */
+async function seatsTaken(batchIds: string[]): Promise<Map<string, number>> {
+  const taken = new Map(batchIds.map((id) => [id, 0]));
+  if (batchIds.length === 0) return taken;
+  const [enrolled, held] = await Promise.all([
+    db
+      .select({ batchId: enrollments.batchId, n: count() })
+      .from(enrollments)
+      .where(and(inArray(enrollments.batchId, batchIds), eq(enrollments.status, "active")))
+      .groupBy(enrollments.batchId),
+    db
+      .select({ batchId: joinRequests.batchId, n: count() })
+      .from(joinRequests)
+      .where(
+        and(
+          inArray(joinRequests.batchId, batchIds),
+          or(
+            eq(joinRequests.status, "paid"),
+            and(eq(joinRequests.status, "approved"), gt(joinRequests.payTokenExpiresAt, new Date()))
+          )
         )
       )
-    );
-  return Number(enrolled?.n ?? 0) + Number(held?.n ?? 0);
+      .groupBy(joinRequests.batchId),
+  ]);
+  for (const r of [...enrolled, ...held]) taken.set(r.batchId, taken.get(r.batchId)! + r.n);
+  return taken;
 }
 
 export interface JoinableBatch {
@@ -86,12 +93,11 @@ export async function listJoinableBatches(): Promise<JoinableBatch[]> {
     .where(and(eq(batches.isActive, true), eq(batches.acceptingStudents, true)))
     .orderBy(batches.classLevel, batches.name);
 
-  return Promise.all(
-    rows.map(async (b) => ({
-      ...b,
-      seatsLeft: b.capacity == null ? null : Math.max(0, b.capacity - (await seatsTaken(b.id))),
-    }))
-  );
+  const taken = await seatsTaken(rows.filter((b) => b.capacity != null).map((b) => b.id));
+  return rows.map((b) => ({
+    ...b,
+    seatsLeft: b.capacity == null ? null : Math.max(0, b.capacity - taken.get(b.id)!),
+  }));
 }
 
 async function getJoinableBatch(batchId: string) {
@@ -103,7 +109,7 @@ async function getJoinableBatch(batchId: string) {
 }
 
 async function assertSeatAvailable(batch: { id: string; capacity: number | null }) {
-  if (batch.capacity != null && (await seatsTaken(batch.id)) >= batch.capacity) {
+  if (batch.capacity != null && (await seatsTaken([batch.id])).get(batch.id)! >= batch.capacity) {
     throw new JoinError("Sorry, this batch is full.");
   }
 }

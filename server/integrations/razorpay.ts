@@ -53,6 +53,7 @@ export async function createRazorpayOrder(params: {
       notes: params.notes,
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
   });
 
   const body = await res.json().catch(() => null);

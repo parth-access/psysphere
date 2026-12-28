@@ -1,26 +1,34 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { PageHeader } from "@/features/dashboard/ui/PageHeader";
 import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
 import { StatCard } from "@/features/dashboard/ui/StatCard";
+import { PAGE_SIZE, Pager, pageFrom } from "@/features/dashboard/ui/Pager";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
-import { listPayments } from "@/src/domains/joining/payments";
+import { listPaymentsPage, paymentsByMonth } from "@/src/domains/joining/payments";
 import { formatIST } from "@/lib/ids";
 
 export const dynamic = "force-dynamic";
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-const monthKey = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "long", year: "numeric" });
+/** "2026-12" in Indian time, matching paymentsByMonth. */
+const monthKey = (d: Date | null) => d?.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }) ?? null;
+const monthName = (key: string | null) => (key ? new Date(`${key}-01T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", month: "long", year: "numeric" }) : "Unknown");
 
-export default async function PaymentsPage() {
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   await enforcePageRole([ROLES.ADMIN]);
-  const rows = await listPayments();
-  const total = rows.reduce((s, x) => s + x.r.amountInr, 0);
+  const page = pageFrom((await searchParams).page);
+  const [rows, months] = await Promise.all([listPaymentsPage(page, PAGE_SIZE), paymentsByMonth()]);
+  if (page > 1 && rows.length === 0) redirect("/dashboard/payments");
+  // Totals cover every payment, not only the ones on this page.
+  const received = new Map(months.map((m) => [m.month, m.amountInr]));
+  const total = months.reduce((s, m) => s + m.amountInr, 0);
+  const payments = months.reduce((s, m) => s + m.payments, 0);
   const thisMonth = monthKey(new Date());
-  const monthTotal = rows.filter((x) => x.r.paidAt && monthKey(x.r.paidAt) === thisMonth).reduce((s, x) => s + x.r.amountInr, 0);
 
-  const byMonth = new Map<string, typeof rows>();
+  const byMonth = new Map<string | null, typeof rows>();
   for (const x of rows) {
-    const k = x.r.paidAt ? monthKey(x.r.paidAt) : "Unknown";
+    const k = monthKey(x.r.paidAt);
     byMonth.set(k, [...(byMonth.get(k) ?? []), x]);
   }
 
@@ -32,15 +40,15 @@ export default async function PaymentsPage() {
         action={<a href="/api/admin/payments" className="inline-flex min-h-11 items-center rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink-900 hover:bg-paper">Download CSV</a>}
       />
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label={`Received in ${thisMonth}`} value={inr(monthTotal)} />
+        <StatCard label={`Received in ${monthName(thisMonth)}`} value={inr(received.get(thisMonth) ?? 0)} />
         <StatCard label="Received in total" value={inr(total)} />
-        <StatCard label="Payments" value={rows.length} />
+        <StatCard label="Payments" value={payments} />
       </div>
-      {rows.length === 0 ? (
+      {payments === 0 ? (
         <DashboardCard><p className="text-sm text-ink-500">No payments yet.</p></DashboardCard>
       ) : (
         [...byMonth.entries()].map(([month, items]) => (
-          <DashboardCard key={month} title={`${month} · ${inr(items.reduce((s, x) => s + x.r.amountInr, 0))}`}>
+          <DashboardCard key={month ?? "unknown"} title={`${monthName(month)} · ${inr(received.get(month) ?? 0)}`}>
             <div className="-mx-6 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -68,6 +76,7 @@ export default async function PaymentsPage() {
           </DashboardCard>
         ))
       )}
+      <Pager path="/dashboard/payments" page={page} total={payments} />
     </div>
   );
 }

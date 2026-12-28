@@ -53,6 +53,7 @@ Set `DATABASE_URL=postgres://<your mac username>@localhost:5432/saarthi_dev` in 
 | `npm run build` | Production build |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript check |
+| `npm test` | Tests. The join, pay and enrol ones make and remove their own database in a local Postgres, and are skipped if it isn't running |
 | `npm run db:generate` | Write a migration after changing `db/schema` |
 | `npm run db:migrate` | Apply migrations in `db/migrations` |
 | `npm run db:seed:dev` | Add sample batches and a workshop to a local database |

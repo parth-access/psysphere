@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { workshops, workshopRegistrations } from "@/db/schema/core/workshops";
-import { and, asc, count, eq, gt, desc } from "drizzle-orm";
+import { and, asc, count, eq, gt, desc, type SQL } from "drizzle-orm";
 import { emailService } from "../email/service";
 import { appUrl } from "../joining/tokens";
 import type { ClassLevel } from "../joining/plans";
@@ -31,29 +31,25 @@ export function formatWorkshopTime(startsAt: Date, endsAt: Date) {
 /* Public                                                              */
 /* ------------------------------------------------------------------ */
 
-export async function listUpcomingWorkshops() {
+/** Published workshops matching a condition, soonest first, each with its free seats (null when there's no limit). */
+async function publishedWorkshops(which: SQL) {
   const rows = await db
-    .select()
+    .select({ workshop: workshops, registered: count(workshopRegistrations.id) })
     .from(workshops)
-    .where(and(eq(workshops.isPublished, true), gt(workshops.endsAt, new Date())))
+    .leftJoin(workshopRegistrations, eq(workshopRegistrations.workshopId, workshops.id))
+    .where(and(eq(workshops.isPublished, true), which))
+    .groupBy(workshops.id)
     .orderBy(asc(workshops.startsAt));
-  return Promise.all(rows.map(async (w) => ({ ...w, seatsLeft: await seatsLeft(w.id, w.capacity) })));
+  return rows.map(({ workshop: w, registered }) => ({
+    ...w,
+    seatsLeft: w.capacity == null ? null : Math.max(0, w.capacity - registered),
+  }));
 }
 
-async function seatsLeft(workshopId: string, capacity: number | null) {
-  if (capacity == null) return null;
-  const [r] = await db.select({ n: count() }).from(workshopRegistrations).where(eq(workshopRegistrations.workshopId, workshopId));
-  return Math.max(0, capacity - Number(r?.n ?? 0));
-}
+export const listUpcomingWorkshops = () => publishedWorkshops(gt(workshops.endsAt, new Date()));
 
 export async function getPublicWorkshop(id: string) {
-  const [w] = await db
-    .select()
-    .from(workshops)
-    .where(and(eq(workshops.id, id), eq(workshops.isPublished, true)))
-    .limit(1);
-  if (!w) return null;
-  return { ...w, seatsLeft: await seatsLeft(w.id, w.capacity) };
+  return (await publishedWorkshops(eq(workshops.id, id)))[0] ?? null;
 }
 
 export interface RegisterInput {

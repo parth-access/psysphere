@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans, Newsreader, Caveat } from 'next/font/google';
 import './globals.css'; // Global styles
 import { SITE } from '@/constants/site';
 import { Suspense } from 'react';
+import { PageSpeed } from '@/features/shared/ui/PageSpeed';
 import { NavigationProgress } from '@/features/shared/ui/NavigationProgress';
 
 const sans = Plus_Jakarta_Sans({
@@ -54,6 +55,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <NavigationProgress />
         </Suspense>
         {children}
+        <PageSpeed />
       </body>
     </html>
   );

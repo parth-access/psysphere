@@ -54,8 +54,8 @@ export default function CuetCoursePage() {
         { q: 'Is there help with choosing colleges?', a: 'Yes. Dravina talks students through course options, eligibility and how to prioritise colleges.' },
         { q: 'Should I take this with boards?', a: 'If you are also writing Class 12 boards, the Boards + CUET track covers both in one plan.' },
       ]}
-      joinHref="/join?class=class_12&track=cuet"
-      feesHref="/pricing?class=class12&package=cuet"
+      joinHref="/join?class=class_12&track=cuet_only"
+      feesHref="/pricing?class=class12&package=cuet_only"
     />
   );
 }

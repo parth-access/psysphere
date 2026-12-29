@@ -2,22 +2,14 @@
 
 import { useActionState, useMemo, useState } from "react";
 import { joinAction, type JoinState } from "@/app/join/actions";
-import { pricing } from "@/constants/pricing";
+import { CLASS_LABEL, COURSE_FORMAT, TRACK_LABEL, getPlans, type ClassLevel, type Track } from "@/src/domains/joining/plans";
 import type { JoinableBatch } from "@/src/domains/joining/service";
 import { PersonFields } from "./PersonFields";
 import { Check } from "lucide-react";
 import { FormSection, accentButtonClass } from "./Field";
 import { APPROVAL_STEPS, OPEN_STEPS } from "./JoinPaths";
 
-type ClassLevel = "class_11" | "class_12";
-type Track = "standard" | "cuet";
-
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-
-function plansFor(c: ClassLevel, t: Track) {
-  const course = pricing[c === "class_11" ? "class11" : "class12"];
-  return (t === "cuet" ? course?.cuet : course?.standard) ?? [];
-}
 
 function Choice({
   name,
@@ -70,7 +62,7 @@ export function JoinForm({
   const [state, action, pending] = useActionState<JoinState, FormData>(joinAction, { status: "idle" });
   const [classLevel, setClassLevel] = useState<ClassLevel>(initialClass ?? "class_11");
   const [track, setTrack] = useState<Track>(initialTrack ?? "standard");
-  const plans = plansFor(classLevel, track);
+  const plans = getPlans(classLevel, track);
   const [planId, setPlanId] = useState<string>(
     initialPlan && plans.some((p) => p.id === initialPlan) ? initialPlan : plans.find((p) => p.popular)?.id ?? plans[0]?.id ?? ""
   );
@@ -83,13 +75,13 @@ export function JoinForm({
 
   function pickClass(c: ClassLevel) {
     setClassLevel(c);
-    const nextPlans = plansFor(c, track);
+    const nextPlans = getPlans(c, track);
     setPlanId(nextPlans.find((p) => p.popular)?.id ?? nextPlans[0]?.id ?? "");
     setBatchId(batches.find((b) => b.classLevel === c && b.seatsLeft !== 0)?.id ?? "");
   }
   function pickTrack(t: Track) {
     setTrack(t);
-    const nextPlans = plansFor(classLevel, t);
+    const nextPlans = getPlans(classLevel, t);
     setPlanId(nextPlans.find((p) => p.popular)?.id ?? nextPlans[0]?.id ?? "");
   }
 
@@ -117,6 +109,7 @@ export function JoinForm({
               <span className="text-sm text-ink-500">Adds CUET-UG prep</span>
             </Choice>
           </div>
+          <p className="text-sm text-ink-500">{COURSE_FORMAT[track]}</p>
         </FormSection>
 
         <FormSection title="Plan" step={2}>
@@ -181,7 +174,7 @@ export function JoinForm({
         <div className="flex flex-col gap-5 rounded-[28px] bg-forest-900 p-6 text-paper sm:p-7">
           <h2 className="font-serif text-2xl">Your seat</h2>
           <dl className="flex flex-col gap-2.5 text-[15px]">
-            <div className="flex justify-between gap-4"><dt className="text-paper/65">Course</dt><dd className="text-right">{classLevel === "class_11" ? "Class 11" : "Class 12"} · {track === "cuet" ? "Boards + CUET" : "Boards"}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-paper/65">Course</dt><dd className="text-right">{CLASS_LABEL[classLevel]} · {TRACK_LABEL[track]}</dd></div>
             <div className="flex justify-between gap-4"><dt className="text-paper/65">Plan</dt><dd className="text-right">{plan ? `${plan.name} · ${plan.classes} classes` : "Not chosen"}</dd></div>
             <div className="flex justify-between gap-4"><dt className="text-paper/65">Batch</dt><dd className="text-right">{batch?.name ?? "Not chosen"}</dd></div>
           </dl>

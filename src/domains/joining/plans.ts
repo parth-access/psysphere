@@ -18,6 +18,12 @@ export const TRACK_LABEL: Record<Track, string> = {
   cuet: "Boards + CUET",
 };
 
+/** How each course is taught, from the fee sheet. */
+export const COURSE_FORMAT: Record<Track, string> = {
+  standard: "3 classes a week · 90 minutes each · 5–10 students per batch",
+  cuet: "3 classes a week · 90 minutes each · 5–10 students per batch",
+};
+
 /** Every plan offered for a class and track. */
 export function getPlans(classLevel: ClassLevel, track: Track): PricingTier[] {
   const course = pricing[PRICING_KEY[classLevel]];

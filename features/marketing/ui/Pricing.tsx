@@ -5,11 +5,9 @@ import { Check } from 'lucide-react';
 import { Container } from './Container';
 import { H2, Body, Eyebrow } from './Typography';
 import { Button } from './Button';
-import { pricing } from '@/constants/pricing';
+import { COURSE_FORMAT, getPlans, type ClassLevel, type Track } from '@/src/domains/joining/plans';
 import { NAVIGATION } from '@/constants/navigation';
 
-type ClassKey = 'class11' | 'class12';
-type Track = 'standard' | 'cuet';
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 function Segmented<T extends string>({
@@ -45,19 +43,19 @@ function Segmented<T extends string>({
 
 function PricingContent() {
   const sp = useSearchParams();
-  const [cls, setCls] = useState<ClassKey>('class11');
+  const [cls, setCls] = useState<ClassLevel>('class_11');
   const [track, setTrack] = useState<Track>('standard');
 
   useEffect(() => {
     const c = sp.get('class');
     const p = sp.get('package') ?? sp.get('track');
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (c === 'class11' || c === 'class12') setCls(c);
+    if (c === 'class11') setCls('class_11');
+    if (c === 'class12') setCls('class_12');
     if (p === 'standard' || p === 'cuet') setTrack(p);
   }, [sp]);
 
-  const tiers = pricing[cls][track] ?? [];
-  const classLevel = cls === 'class11' ? 'class_11' : 'class_12';
+  const tiers = getPlans(cls, track);
 
   return (
     <section id="pricing" className="relative overflow-hidden bg-paper-deep py-24 sm:py-32">
@@ -76,8 +74,8 @@ function PricingContent() {
               value={cls}
               onChange={setCls}
               options={[
-                { value: 'class11', label: 'Class 11' },
-                { value: 'class12', label: 'Class 12' },
+                { value: 'class_11', label: 'Class 11' },
+                { value: 'class_12', label: 'Class 12' },
               ]}
             />
             <Segmented
@@ -91,6 +89,8 @@ function PricingContent() {
             />
           </div>
         </div>
+
+        <p className="mb-8 text-[15px] font-semibold text-ink-700 lg:mb-10">{COURSE_FORMAT[track]}</p>
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {tiers.map((t) => {
@@ -132,7 +132,7 @@ function PricingContent() {
                   ))}
                 </ul>
                 <Button
-                  href={`${NAVIGATION.join}?class=${classLevel}&track=${track}&plan=${t.id}`}
+                  href={`${NAVIGATION.join}?class=${cls}&track=${track}&plan=${t.id}`}
                   variant={featured ? 'accent' : 'outline'}
                   className="mt-auto w-full"
                 >

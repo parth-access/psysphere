@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Check } from 'lucide-react';
 import { Container } from './Container';
@@ -43,19 +43,12 @@ function Segmented<T extends string>({
 
 function PricingContent() {
   const sp = useSearchParams();
-  const [cls, setCls] = useState<ClassLevel>('class_11');
-  const [track, setTrack] = useState<Track>('standard');
-
-  useEffect(() => {
-    const c = sp.get('class');
-    const p = sp.get('package') ?? sp.get('track');
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (c === 'class11') setCls('class_11');
-    if (c === 'class12') setCls('class_12');
-    const t = TRACKS.find((x) => x === p);
-    if (t) setTrack(t);
-    if (t === 'cuet_only') setCls('class_12');
-  }, [sp]);
+  // Read once, as the page opens, so the buttons always match the plans shown.
+  const [track, setTrack] = useState<Track>(() => {
+    const wanted = sp.get('package') ?? sp.get('track');
+    return TRACKS.find((t) => t === wanted) ?? 'standard';
+  });
+  const [cls, setCls] = useState<ClassLevel>(track === 'cuet_only' || sp.get('class') === 'class12' ? 'class_12' : 'class_11');
 
   const tiers = getPlans(cls, track);
 
@@ -155,7 +148,7 @@ function PricingContent() {
         {track === 'cuet_only' && (
           <p className="mt-8 rounded-[20px] bg-lilac px-5 py-4 text-[15px] text-ink-900">
             {CUET_ONLY_OFFER}{' '}
-            <a href={NAVIGATION.contact} className="font-bold text-forest-800 underline underline-offset-4">Contact us</a>
+            <a href={NAVIGATION.contact} className="font-bold text-forest-800 underline underline-offset-4">Send us a message</a>
           </p>
         )}
 

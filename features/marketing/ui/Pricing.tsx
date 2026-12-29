@@ -5,7 +5,7 @@ import { Check } from 'lucide-react';
 import { Container } from './Container';
 import { H2, Body, Eyebrow } from './Typography';
 import { Button } from './Button';
-import { COURSE_FORMAT, getPlans, type ClassLevel, type Track } from '@/src/domains/joining/plans';
+import { COURSE_FORMAT, CUET_ONLY_OFFER, TRACKS, getPlans, type ClassLevel, type Track } from '@/src/domains/joining/plans';
 import { NAVIGATION } from '@/constants/navigation';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
@@ -52,7 +52,9 @@ function PricingContent() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (c === 'class11') setCls('class_11');
     if (c === 'class12') setCls('class_12');
-    if (p === 'standard' || p === 'cuet') setTrack(p);
+    const t = TRACKS.find((x) => x === p);
+    if (t) setTrack(t);
+    if (t === 'cuet_only') setCls('class_12');
   }, [sp]);
 
   const tiers = getPlans(cls, track);
@@ -66,13 +68,16 @@ function PricingContent() {
             <H2>
               Fees, <em>listed upfront.</em>
             </H2>
-            <Body>Every plan includes live classes, study material and doubt support. Longer plans cost less per class.</Body>
+            <Body>Every plan includes live classes, study material and doubt support. Yearly plans cost the least per class.</Body>
           </div>
           <div className="flex flex-wrap gap-3">
             <Segmented
               label="Class"
               value={cls}
-              onChange={setCls}
+              onChange={(c) => {
+                setCls(c);
+                if (c === 'class_11' && track === 'cuet_only') setTrack('standard');
+              }}
               options={[
                 { value: 'class_11', label: 'Class 11' },
                 { value: 'class_12', label: 'Class 12' },
@@ -81,10 +86,14 @@ function PricingContent() {
             <Segmented
               label="Course"
               value={track}
-              onChange={setTrack}
+              onChange={(t) => {
+                setTrack(t);
+                if (t === 'cuet_only') setCls('class_12');
+              }}
               options={[
                 { value: 'standard', label: 'Boards' },
                 { value: 'cuet', label: '+ CUET' },
+                { value: 'cuet_only', label: 'CUET only' },
               ]}
             />
           </div>
@@ -142,6 +151,13 @@ function PricingContent() {
             );
           })}
         </div>
+
+        {track === 'cuet_only' && (
+          <p className="mt-8 rounded-[20px] bg-lilac px-5 py-4 text-[15px] text-ink-900">
+            {CUET_ONLY_OFFER}{' '}
+            <a href={NAVIGATION.contact} className="font-bold text-forest-800 underline underline-offset-4">Contact us</a>
+          </p>
+        )}
 
         <p className="mt-10 text-center text-[15px] text-ink-500">
           Not sure yet?{' '}

@@ -12,6 +12,8 @@ export type PricingTier = {
 export type CoursePricing = {
   standard: PricingTier[];
   cuet?: PricingTier[];
+  /** CUET-UG without board preparation. */
+  cuetOnly?: PricingTier[];
 };
 
 export const pricing: Record<string, CoursePricing> = {
@@ -157,6 +159,38 @@ export const pricing: Record<string, CoursePricing> = {
         bestValue: true,
         features: ['Priority Support', 'Complete CUET Guidance', 'Exam Blueprints'],
       },
-    ]
+    ],
+    cuetOnly: [
+      {
+        id: 'cuet-only-monthly',
+        name: 'Monthly',
+        price: 4000,
+        classes: 8,
+        features: ['Live MCQ Sessions', 'CUET Mock Tests', 'Quick-Revision Sheets', 'College Guidance'],
+      },
+      {
+        id: 'cuet-only-quarterly',
+        name: 'Quarterly',
+        price: 12000,
+        classes: 24,
+        features: ['Everything in Monthly', '3 months in one payment'],
+      },
+      {
+        id: 'cuet-only-half',
+        name: 'Half Yearly',
+        price: 24000,
+        classes: 48,
+        features: ['Everything in Monthly', '6 months in one payment'],
+      },
+      {
+        id: 'cuet-only-yearly',
+        name: 'Yearly',
+        price: 40000,
+        classes: 96,
+        save: 8000,
+        bestValue: true,
+        features: ['Everything in Monthly', 'Full year in one payment'],
+      },
+    ],
   },
 };

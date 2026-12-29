@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { listJoinableBatches } from "@/src/domains/joining/service";
 import { PublicShell } from "@/features/joining/ui/PublicShell";
 import { JoinView } from "@/features/joining/ui/JoinView";
+import { TRACKS } from "@/src/domains/joining/plans";
 import { isUuid } from "@/lib/ids";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,7 @@ export default async function JoinPage({
       <JoinView
         batches={batches}
         initialClass={cls === "class_11" || cls === "class_12" ? cls : undefined}
-        initialTrack={track === "standard" || track === "cuet" ? track : undefined}
+        initialTrack={TRACKS.find((t) => t === track)}
         initialPlan={one("plan")}
         workshopId={workshop && isUuid(workshop) ? workshop : undefined}
       />

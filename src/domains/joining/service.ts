@@ -175,7 +175,8 @@ export async function createJoinRequest(input: CreateJoinRequestInput): Promise<
     parentPhone: input.parentPhone.trim(),
     parentEmail: input.parentEmail || null,
     classLevel: input.classLevel,
-    track: input.track,
+    // The database only knows two tracks. planId and planName say when it's CUET-UG only.
+    track: input.track === "cuet_only" ? ("cuet" as const) : input.track,
     planId: plan.id,
     planName: plan.name,
     amountInr: plan.amountInr,

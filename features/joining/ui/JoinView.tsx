@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import type { JoinableBatch } from "@/src/domains/joining/service";
+import type { ClassLevel, Track } from "@/src/domains/joining/plans";
 import { Eyebrow } from "@/features/marketing/ui/Typography";
 import { JoinForm } from "./JoinForm";
 import { JoinPaths } from "./JoinPaths";
 
 type Props = {
   batches: JoinableBatch[];
-  initialClass?: "class_11" | "class_12";
-  initialTrack?: "standard" | "cuet";
+  initialClass?: ClassLevel;
+  initialTrack?: Track;
   initialPlan?: string;
   /** Set when the student arrives from a workshop's follow-up email. */
   workshopId?: string;

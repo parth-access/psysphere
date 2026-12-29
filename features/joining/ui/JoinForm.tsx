@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import { joinAction, type JoinState } from "@/app/join/actions";
-import { CLASS_LABEL, COURSE_FORMAT, TRACK_LABEL, getPlans, type ClassLevel, type Track } from "@/src/domains/joining/plans";
+import { CLASS_LABEL, COURSE_FORMAT, CUET_ONLY_OFFER, TRACK_LABEL, getPlans, type ClassLevel, type Track } from "@/src/domains/joining/plans";
 import type { JoinableBatch } from "@/src/domains/joining/service";
 import { PersonFields } from "./PersonFields";
 import { Check } from "lucide-react";
@@ -60,7 +60,7 @@ export function JoinForm({
   workshopId?: string;
 }) {
   const [state, action, pending] = useActionState<JoinState, FormData>(joinAction, { status: "idle" });
-  const [classLevel, setClassLevel] = useState<ClassLevel>(initialClass ?? "class_11");
+  const [classLevel, setClassLevel] = useState<ClassLevel>(initialTrack === "cuet_only" ? "class_12" : initialClass ?? "class_11");
   const [track, setTrack] = useState<Track>(initialTrack ?? "standard");
   const plans = getPlans(classLevel, track);
   const [planId, setPlanId] = useState<string>(
@@ -73,16 +73,12 @@ export function JoinForm({
   const batch = classBatches.find((b) => b.id === batchId);
   const errors = state.status === "error" ? state.errors : {};
 
-  function pickClass(c: ClassLevel) {
+  function pickCourse(c: ClassLevel, t: Track) {
     setClassLevel(c);
-    const nextPlans = getPlans(c, track);
-    setPlanId(nextPlans.find((p) => p.popular)?.id ?? nextPlans[0]?.id ?? "");
-    setBatchId(batches.find((b) => b.classLevel === c && b.seatsLeft !== 0)?.id ?? "");
-  }
-  function pickTrack(t: Track) {
     setTrack(t);
-    const nextPlans = getPlans(classLevel, t);
+    const nextPlans = getPlans(c, t);
     setPlanId(nextPlans.find((p) => p.popular)?.id ?? nextPlans[0]?.id ?? "");
+    if (c !== classLevel) setBatchId(batches.find((b) => b.classLevel === c && b.seatsLeft !== 0)?.id ?? "");
   }
 
   return (
@@ -94,19 +90,23 @@ export function JoinForm({
         <FormSection title="Course" step={1}>
           <div role="radiogroup" aria-label="Class" className="grid grid-cols-2 gap-3">
             {(["class_11", "class_12"] as const).map((c) => (
-              <Choice key={c} name="_class" value={c} checked={classLevel === c} onChange={() => pickClass(c)}>
+              <Choice key={c} name="_class" value={c} checked={classLevel === c} onChange={() => pickCourse(c, c === "class_11" && track === "cuet_only" ? "standard" : track)}>
                 <span className="font-semibold">{c === "class_11" ? "Class 11" : "Class 12"}</span>
               </Choice>
             ))}
           </div>
-          <div role="radiogroup" aria-label="Track" className="grid grid-cols-2 gap-3">
-            <Choice name="track" value="standard" checked={track === "standard"} onChange={() => pickTrack("standard")}>
+          <div role="radiogroup" aria-label="Track" className="grid gap-3 sm:grid-cols-3">
+            <Choice name="track" value="standard" checked={track === "standard"} onChange={() => pickCourse(classLevel, "standard")}>
               <span className="font-semibold">Boards</span>
               <span className="text-sm text-ink-500">CBSE psychology</span>
             </Choice>
-            <Choice name="track" value="cuet" checked={track === "cuet"} onChange={() => pickTrack("cuet")}>
+            <Choice name="track" value="cuet" checked={track === "cuet"} onChange={() => pickCourse(classLevel, "cuet")}>
               <span className="font-semibold">Boards + CUET</span>
               <span className="text-sm text-ink-500">Adds CUET-UG prep</span>
+            </Choice>
+            <Choice name="track" value="cuet_only" checked={track === "cuet_only"} onChange={() => pickCourse("class_12", "cuet_only")}>
+              <span className="font-semibold">CUET-UG only</span>
+              <span className="text-sm text-ink-500">For Class 12</span>
             </Choice>
           </div>
           <p className="text-sm text-ink-500">{COURSE_FORMAT[track]}</p>
@@ -129,6 +129,7 @@ export function JoinForm({
               </Choice>
             ))}
           </div>
+          {track === "cuet_only" && <p className="text-sm text-ink-700">{CUET_ONLY_OFFER}</p>}
           {errors.planId && <p className="text-[13px] font-medium text-rose-600">{errors.planId}</p>}
         </FormSection>
 

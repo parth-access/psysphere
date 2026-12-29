@@ -209,3 +209,19 @@ flow("if the account can't be made, the payment is kept, the team is told, and a
   assert.equal((await requestFor("asha@example.com")).status, "enrolled");
   assert.equal((await enrolments()).length, 1);
 });
+
+flow("CUET-UG only charges its own fee, and only for Class 12", async () => {
+  const [batch] = await database!.sql`
+    insert into batches (name, class_level, academic_year, join_mode, is_active, accepting_students)
+    values ('CUET', 'class_12', '2026-27', 'open', true, true) returning id`;
+  const input = {
+    studentName: "Asha Rao", email: "cuet@example.com", phone: "9000000001", parentName: "Meera Rao", parentPhone: "9000000002",
+    classLevel: "class_12" as const, track: "cuet_only" as const, planId: "cuet-only-yearly", batchId: batch.id as string,
+  };
+  const r = await joining.createJoinRequest(input);
+  assert.equal(r.kind, "pay");
+  await joining.createOrderForPayToken((r as { payToken: string }).payToken);
+  assert.equal(orders[0].amount, 40000 * 100);
+  assert.equal((await requestFor("cuet@example.com")).plan_name, "Class 12 · CUET-UG only · Yearly");
+  await assert.rejects(joining.createJoinRequest({ ...input, classLevel: "class_11" }), /valid plan/);
+});

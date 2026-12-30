@@ -9,6 +9,7 @@ import { provisionStudent } from "../onboarding/service";
 import { findPlan, type ClassLevel, type Track } from "./plans";
 import { holdsSeat } from "./seats";
 import { newPayToken, hashToken, appUrl } from "./tokens";
+import { UserError } from "@/server/errors";
 import { createRazorpayOrder, getRazorpayKeyId } from "@/server/integrations/razorpay";
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -25,12 +26,7 @@ async function alertPaymentProblem(subject: string, lines: string[], requestId?:
   if (!r.success) console.error("[joining] payment alert not sent:", r.error);
 }
 
-export class JoinError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "JoinError";
-  }
-}
+export class JoinError extends UserError {}
 
 /* ------------------------------------------------------------------ */
 /* Batches & seats                                                     */

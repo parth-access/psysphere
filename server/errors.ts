@@ -1,3 +1,11 @@
+/** Something the person using the page can fix. Its message is written for them, so forms show it as it is. */
+export class UserError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UserError";
+  }
+}
+
 export class UnauthorizedRoleError extends Error {
   constructor(message: string = "Unauthorized role") {
     super(message);

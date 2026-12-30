@@ -4,6 +4,7 @@ import { and, asc, count, eq, gt, desc, type SQL } from "drizzle-orm";
 import { emailService } from "../email/service";
 import { appUrl } from "../joining/tokens";
 import type { ClassLevel } from "../joining/plans";
+import { UserError } from "@/server/errors";
 import {
   createCalendarEvent,
   findCalendarEventBySessionId,
@@ -11,12 +12,7 @@ import {
   getConnectedClient,
 } from "@/server/integrations/google";
 
-export class WorkshopError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "WorkshopError";
-  }
-}
+export class WorkshopError extends UserError {}
 
 const IST = "Asia/Kolkata";
 

@@ -221,20 +221,28 @@ export async function getConnectedClient() {
   };
 }
 
+type EventDetails = { title: string; batchName: string; topicTitle: string; startsAt: Date; endsAt: Date; teacherName: string | null };
+
+const eventBody = (e: EventDetails) => ({
+  summary: e.title,
+  description: `Cohort Batch: ${e.batchName}\nTopic: ${e.topicTitle}${e.teacherName ? `\nInstructor: ${e.teacherName}` : ""}`,
+  start: { dateTime: e.startsAt.toISOString(), timeZone: "Asia/Kolkata" },
+  end: { dateTime: e.endsAt.toISOString(), timeZone: "Asia/Kolkata" },
+});
+
+/** Changes an event's words and time. Its Meet link stays the same. */
+export async function updateCalendarEvent(eventId: string, details: EventDetails) {
+  const connection = await getConnectedClient();
+  if (!connection) throw new GoogleIntegrationError("Google Calendar is not connected.");
+  await google.calendar({ version: "v3", auth: connection.client }).events.patch({ calendarId: "primary", eventId, requestBody: eventBody(details) });
+}
+
 /**
  * Creates a Google Calendar event with Google Meet conference capabilities.
  * Operates deterministically on a per-request basis with stable error resilience.
  * Uses extended properties for precise idempotency.
  */
-export async function createCalendarEvent(params: {
-  sessionId: string;
-  title: string;
-  batchName: string;
-  topicTitle: string;
-  startsAt: Date;
-  endsAt: Date;
-  teacherName: string | null;
-}) {
+export async function createCalendarEvent(params: EventDetails & { sessionId: string }) {
   const connection = await getConnectedClient();
   if (!connection) {
     throw new GoogleIntegrationError("Google Calendar is not connected.");
@@ -242,19 +250,8 @@ export async function createCalendarEvent(params: {
 
   const calendar = google.calendar({ version: "v3", auth: connection.client });
 
-  const eventBody = {
-    summary: params.title,
-    description: `Cohort Batch: ${params.batchName}\nTopic: ${params.topicTitle}${
-      params.teacherName ? `\nInstructor: ${params.teacherName}` : ""
-    }`,
-    start: {
-      dateTime: params.startsAt.toISOString(),
-      timeZone: "Asia/Kolkata",
-    },
-    end: {
-      dateTime: params.endsAt.toISOString(),
-      timeZone: "Asia/Kolkata",
-    },
+  const requestBody = {
+    ...eventBody(params),
     extendedProperties: {
       private: {
         saarthiSessionId: params.sessionId,
@@ -274,7 +271,7 @@ export async function createCalendarEvent(params: {
     const response = await calendar.events.insert({
       calendarId: "primary",
       conferenceDataVersion: 1,
-      requestBody: eventBody,
+      requestBody,
     });
 
     const event = response.data;
@@ -372,6 +369,7 @@ export async function deleteCalendarEvent(eventId: string) {
       eventId,
     });
   } catch (err: any) {
+    if (err.code === 404 || err.code === 410) return; // already gone
     console.error(`Failed to delete Google Calendar event ${eventId}:`, err.message || err);
     throw err; // Propagate for correct compensation logic
   }

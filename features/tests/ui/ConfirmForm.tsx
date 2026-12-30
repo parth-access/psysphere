@@ -4,14 +4,17 @@
 export function ConfirmForm({
   action,
   message,
+  className,
   children,
 }: {
   action: (fd: FormData) => Promise<void>;
   message: string;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
     <form
+      className={className}
       action={action}
       onSubmit={(e) => {
         if (!confirm(message)) e.preventDefault();

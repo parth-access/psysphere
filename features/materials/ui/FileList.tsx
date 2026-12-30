@@ -1,5 +1,6 @@
 import { Download, FileText } from "lucide-react";
 import { deleteMaterialAction } from "@/app/dashboard/materials/actions";
+import { ConfirmForm } from "@/features/tests/ui/ConfirmForm";
 import { PendingButton } from "@/features/shared/ui/PendingButton";
 import { formatIST } from "@/lib/ids";
 
@@ -22,10 +23,10 @@ export function FileList({ files, canDelete }: { files: FileRow[]; canDelete: bo
             <Download className="h-4 w-4" aria-hidden="true" /> Download
           </a>
           {canDelete && (
-            <form action={deleteMaterialAction}>
+            <ConfirmForm action={deleteMaterialAction} message={`Delete “${m.title}”? Students won’t be able to open it any more.`}>
               <input type="hidden" name="id" value={m.id} />
               <PendingButton className="min-h-10 rounded-xl border border-line px-3 text-sm font-semibold text-rose-600 hover:bg-rose-100">Delete</PendingButton>
-            </form>
+            </ConfirmForm>
           )}
         </li>
       ))}

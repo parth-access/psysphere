@@ -21,6 +21,7 @@ export * from "./core/workshops";
 export * from "./core/joinRequests";
 export * from "./core/contactMessages";
 export * from "./core/emailChanges";
+export * from "./core/announcements";
 
 /* ============================================================
  * Academic

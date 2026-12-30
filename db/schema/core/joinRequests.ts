@@ -4,6 +4,7 @@ import {
   text,
   timestamp,
   integer,
+  boolean,
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -62,6 +63,17 @@ export const joinRequests = pgTable(
 
     razorpayOrderId: text("razorpay_order_id"),
     razorpayPaymentId: text("razorpay_payment_id"),
+
+    /** A student already in the batch paying for more time. Takes no extra seat. */
+    isRenewal: boolean("is_renewal").default(false).notNull(),
+    /** How a payment the admin typed in was made (see PAYMENT_METHODS). Null when it was paid on the website. */
+    paymentMethod: text("payment_method"),
+    paymentReference: text("payment_reference"),
+
+    /** Money given back. Only a record: the refund itself is made in Razorpay or by hand. */
+    refundedInr: integer("refunded_inr"),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+    refundNote: text("refund_note"),
 
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     approvedBy: uuid("approved_by").references(() => profiles.id, {

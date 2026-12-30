@@ -29,6 +29,7 @@ export const workshops = pgTable(
     capacity: integer("capacity"),
     meetingUrl: text("meeting_url"),
     googleEventId: text("google_event_id"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     isPublished: boolean("is_published").default(true).notNull(),
     remindersSentAt: timestamp("reminders_sent_at", { withTimezone: true }),
     joinInvitesSentAt: timestamp("join_invites_sent_at", { withTimezone: true }),

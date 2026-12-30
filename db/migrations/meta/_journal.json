@@ -134,6 +134,13 @@
       "when": 1795616458594,
       "tag": "0018_class_quizzes",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798627264254,
+      "tag": "0019_admin_actions",
+      "breakpoints": true
     }
   ]
 }

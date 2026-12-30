@@ -2,6 +2,7 @@ import {
   pgTable,
   uuid,
   timestamp,
+  date,
   unique,
   index,
 } from "drizzle-orm/pg-core";
@@ -42,6 +43,11 @@ export const enrollments = pgTable(
     leftAt: timestamp("left_at", {
       withTimezone: true,
     }),
+
+    /** The day the next fee is due (India date). Null means no end date has been set. */
+    paidUntil: date("paid_until"),
+
+    feeRemindedAt: timestamp("fee_reminded_at", { withTimezone: true }),
 
     ...timestamps,
   },

@@ -39,7 +39,7 @@ export async function sendWeeklyReports(now = new Date()) {
     .innerJoin(profiles, eq(profiles.id, enrollments.studentProfileId))
     .innerJoin(batches, eq(batches.id, enrollments.batchId))
     .leftJoin(studentProfiles, eq(studentProfiles.profileId, profiles.id))
-    .where(and(eq(enrollments.status, "active"), eq(profiles.isActive, true)));
+    .where(and(eq(enrollments.status, "active"), eq(profiles.isActive, true), eq(batches.isActive, true)));
 
   if (students.length === 0) return { students: 0, sent: 0, failed: 0 };
 
@@ -85,7 +85,7 @@ export async function sendWeeklyReports(now = new Date()) {
   ]);
 
   await finalizeExpiredFor(closedTests.map((t) => t.id), now);
-  const held = sessions.filter((s) => s.startsAt < now);
+  const held = sessions.filter((s) => s.startsAt < now && s.status !== "cancelled");
   const [present, submitted, attempts] = await Promise.all([
     db
       .select({ studentId: attendance.studentProfileId, sessionId: attendance.sessionId })

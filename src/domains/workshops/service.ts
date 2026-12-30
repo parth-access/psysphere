@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { workshops, workshopRegistrations } from "@/db/schema/core/workshops";
 import { and, asc, count, eq, gt, desc, type SQL } from "drizzle-orm";
+import { sendOneByOne } from "../email/bulk";
 import { emailService } from "../email/service";
 import { appUrl } from "../joining/tokens";
 import type { ClassLevel } from "../joining/plans";
@@ -187,22 +188,6 @@ export async function setAttendance(registrationId: string, attended: boolean) {
     .update(workshopRegistrations)
     .set({ attended, updatedAt: new Date() })
     .where(eq(workshopRegistrations.id, registrationId));
-}
-
-/** Resend allows 10 requests a second, so bulk emails go one at a time with a short pause. */
-const EMAIL_GAP_MS = 600;
-
-async function sendOneByOne<T>(items: T[], send: (item: T) => Promise<{ success: boolean }>) {
-  let sent = 0;
-  for (const [i, item] of items.entries()) {
-    if (i > 0) await new Promise((r) => setTimeout(r, EMAIL_GAP_MS));
-    try {
-      if ((await send(item)).success) sent++;
-    } catch (err) {
-      console.error("[workshops] email failed:", err);
-    }
-  }
-  return sent;
 }
 
 export async function sendWorkshopReminders(id: string) {

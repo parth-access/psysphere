@@ -8,6 +8,11 @@ import { ROLES } from "@/server/authorization/roles";
 import { isUuid, formatIST } from "@/lib/ids";
 import { SITE } from "@/constants/site";
 import { getSettings } from "@/src/domains/settings/service";
+import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
+import { ActionForm } from "@/features/shared/ui/ActionForm";
+import { FormField, fieldClass } from "@/features/shared/ui/FormField";
+import { paymentLabel } from "@/src/domains/joining/plans";
+import { recordRefundAction } from "../../payments/actions";
 import { PrintButton } from "@/features/dashboard/ui/PrintButton";
 
 export const dynamic = "force-dynamic";
@@ -45,14 +50,33 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           <div><dt className="text-ink-500">Batch</dt><dd className="text-ink-900">{row.batchName}</dd></div>
           <div><dt className="text-ink-500">Plan</dt><dd className="text-ink-900">{r.planName}</dd></div>
           <div><dt className="text-ink-500">Paid on</dt><dd className="text-ink-900">{formatIST(r.paidAt)}</dd></div>
-          <div><dt className="text-ink-500">Razorpay payment ID</dt><dd className="font-mono text-sm text-ink-900">{r.razorpayPaymentId}</dd></div>
-          <div><dt className="text-ink-500">Order ID</dt><dd className="font-mono text-sm text-ink-900">{r.razorpayOrderId}</dd></div>
+          {r.paymentMethod ? (
+            <div><dt className="text-ink-500">Paid by</dt><dd className="text-ink-900">{paymentLabel(r)}</dd></div>
+          ) : (
+            <>
+              <div><dt className="text-ink-500">Razorpay payment ID</dt><dd className="font-mono text-sm text-ink-900">{r.razorpayPaymentId}</dd></div>
+              <div><dt className="text-ink-500">Order ID</dt><dd className="font-mono text-sm text-ink-900">{r.razorpayOrderId}</dd></div>
+            </>
+          )}
+          {r.refundedInr && <div><dt className="text-ink-500">Refunded</dt><dd className="text-ink-900">{inr(r.refundedInr)} · {formatIST(r.refundedAt, { dateStyle: "medium" })}</dd></div>}
         </dl>
         <div className="flex items-baseline justify-between border-t border-line pt-6">
           <span className="text-ink-500">Amount paid</span>
           <span className="font-serif text-3xl text-ink-900">{inr(r.amountInr)}</span>
         </div>
       </article>
+      {me.role === "admin" && (
+        <DashboardCard title="Refund" className="print:hidden">
+          <ActionForm action={recordRefundAction} submit="Save refund" tone="plain">
+            <input type="hidden" name="paymentId" value={r.id} />
+            <p className="text-sm text-ink-500">This only keeps a record. Send the money back from the Razorpay dashboard, or the way they paid, first. The student stays in the batch until you remove them.</p>
+            <FormField label="Refunded in all (₹)" hint="Enter 0 to clear a mistake.">
+              <input name="refundedInr" type="number" min={0} max={r.amountInr} step={1} required defaultValue={r.refundedInr ?? ""} className={fieldClass} />
+            </FormField>
+            <FormField label="Note (optional)" hint="Only admins see this."><input name="note" maxLength={500} defaultValue={r.refundNote ?? ""} placeholder="Reason or refund ID" className={fieldClass} /></FormField>
+          </ActionForm>
+        </DashboardCard>
+      )}
     </div>
   );
 }

@@ -6,7 +6,10 @@ import { StatCard } from "@/features/dashboard/ui/StatCard";
 import { PAGE_SIZE, Pager, pageFrom } from "@/features/dashboard/ui/Pager";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
-import { listPaymentsPage, paymentsByMonth } from "@/src/domains/joining/payments";
+import { countPayments, listPaymentsPage, paymentsByMonth } from "@/src/domains/joining/payments";
+import { paymentLabel } from "@/src/domains/joining/plans";
+import { searchFrom } from "@/db/search";
+import { SearchForm } from "@/features/dashboard/ui/SearchForm";
 import { formatIST } from "@/lib/ids";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +18,12 @@ const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const monthKey = (d: Date | null) => d?.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }) ?? null;
 const monthName = (key: string | null) => (key ? new Date(`${key}-01T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", month: "long", year: "numeric" }) : "Unknown");
 
-export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string }> }) {
   await enforcePageRole([ROLES.ADMIN]);
-  const page = pageFrom((await searchParams).page);
-  const [rows, months] = await Promise.all([listPaymentsPage(page, PAGE_SIZE), paymentsByMonth()]);
+  const sp = await searchParams;
+  const page = pageFrom(sp.page);
+  const q = searchFrom(sp.q);
+  const [rows, months, found] = await Promise.all([listPaymentsPage(page, PAGE_SIZE, q), paymentsByMonth(), countPayments(q)]);
   if (page > 1 && rows.length === 0) redirect("/dashboard/payments");
   // Totals cover every payment, not only the ones on this page.
   const received = new Map(months.map((m) => [m.month, m.amountInr]));
@@ -36,7 +41,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     <div className="space-y-6">
       <PageHeader
         title="Payments"
-        description="Every fee paid through Razorpay."
+        description="Every fee paid online or recorded by you. Totals are after refunds."
         action={<a href="/api/admin/payments" className="inline-flex min-h-11 items-center rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink-900 hover:bg-paper">Download CSV</a>}
       />
       <div className="grid gap-4 sm:grid-cols-3">
@@ -44,11 +49,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <StatCard label="Received in total" value={inr(total)} />
         <StatCard label="Payments" value={payments} />
       </div>
-      {payments === 0 ? (
-        <DashboardCard><p className="text-sm text-ink-500">No payments yet.</p></DashboardCard>
+      <SearchForm path="/dashboard/payments" q={q} label="Name, email, phone or payment ID" />
+      {found === 0 ? (
+        <DashboardCard><p className="text-sm text-ink-500">{q ? "No payments match." : "No payments yet."}</p></DashboardCard>
       ) : (
         [...byMonth.entries()].map(([month, items]) => (
-          <DashboardCard key={month ?? "unknown"} title={`${monthName(month)} · ${inr(received.get(month) ?? 0)}`}>
+          <DashboardCard key={month ?? "unknown"} title={q ? monthName(month) : `${monthName(month)} · ${inr(received.get(month) ?? 0)}`}>
             <div className="-mx-6 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -65,9 +71,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                     <tr key={r.id}>
                       <td className="whitespace-nowrap px-6 py-3 text-ink-500">{formatIST(r.paidAt, { dateStyle: "medium" })}</td>
                       <td className="px-3 py-3"><p className="font-semibold text-ink-900">{r.studentName}</p><p className="text-ink-500">{r.email}</p></td>
-                      <td className="px-3 py-3 text-ink-500">{r.planName}<br />{batchName}</td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-semibold text-ink-900 tabular-nums">{inr(r.amountInr)}</td>
-                      <td className="px-6 py-3 text-right"><Link href={`/dashboard/my-payments/${r.id}`} className="font-semibold text-ink-900 underline">Receipt</Link></td>
+                      <td className="px-3 py-3 text-ink-500">{r.planName}{r.isRenewal && " (renewal)"}<br />{batchName}<br />{paymentLabel(r)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-semibold text-ink-900 tabular-nums">{inr(r.amountInr)}{r.refundedInr && <p className="font-normal text-rose-600">{inr(r.refundedInr)} refunded</p>}</td>
+                      <td className="px-6 py-3 text-right"><Link href={`/dashboard/my-payments/${r.id}`} className="font-semibold text-ink-900 underline">Receipt and refund</Link></td>
                     </tr>
                   ))}
                 </tbody>
@@ -76,7 +82,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           </DashboardCard>
         ))
       )}
-      <Pager path="/dashboard/payments" page={page} total={payments} />
+      <Pager path="/dashboard/payments" page={page} total={found} keep={{ q }} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getProfile } from "@/server/authorization/getProfile";
 import { listPayments } from "@/src/domains/joining/payments";
+import { PAYMENT_METHODS, type PaymentMethod } from "@/src/domains/joining/plans";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +16,13 @@ export async function GET() {
   if (!me || me.role !== "admin" || !me.isActive) return new NextResponse("Forbidden", { status: 403 });
 
   const rows = await listPayments();
-  const header = ["Paid at (IST)", "Student", "Email", "Phone", "Parent", "Parent phone", "Batch", "Plan", "Amount (INR)", "Razorpay payment ID", "Razorpay order ID", "Status"];
+  const header = ["Paid at (IST)", "Student", "Email", "Phone", "Parent", "Parent phone", "Batch", "Plan", "Amount (INR)", "Refunded (INR)", "Kept (INR)", "Refund note", "Paid by", "Reference", "Razorpay payment ID", "Razorpay order ID", "Status"];
   const lines = rows.map(({ r, batchName }) =>
     [
       r.paidAt?.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
       r.studentName, r.email, r.phone, r.parentName, r.parentPhone, batchName, r.planName, r.amountInr,
+      r.refundedInr ?? 0, r.amountInr - (r.refundedInr ?? 0), r.refundNote,
+      r.paymentMethod ? PAYMENT_METHODS[r.paymentMethod as PaymentMethod] ?? r.paymentMethod : "Website", r.paymentReference,
       r.razorpayPaymentId, r.razorpayOrderId, r.status,
     ].map(cell).join(",")
   );

@@ -3,8 +3,9 @@ import { cn } from "@/lib/utils";
 
 /** When the next fee is due: red once it's late, yellow in the last week. */
 export function DueBadge({ paidUntil }: { paidUntil: string | null }) {
-  const today = istDateInput(new Date());
-  const nextWeek = istDateInput(new Date(Date.now() + 7 * 86_400_000));
+  const now = new Date();
+  const today = istDateInput(now);
+  const nextWeek = istDateInput(new Date(now.getTime() + 7 * 86_400_000));
   const [text, tone] = !paidUntil
     ? ["No due date", "bg-paper-deep text-ink-700"]
     : paidUntil < today

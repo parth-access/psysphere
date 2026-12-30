@@ -13,6 +13,8 @@ import { assignmentAttempts } from "@/db/schema/academic/assignmentAttempts";
 import { StudentTodaysFocus } from "@/features/dashboard/ui/StudentTodaysFocus";
 import { StudentTestsPanel } from "@/features/tests/ui/StudentTestsPanel";
 import { LiveQuizBanner } from "@/features/quizzes/ui/LiveQuizBanner";
+import { announcementsFor } from "@/src/domains/announcements/service";
+import { DueBadge } from "@/features/dashboard/ui/DueBadge";
 import { openQuizzesFor } from "@/src/domains/quizzes/service";
 import { 
   Calendar, 
@@ -31,7 +33,8 @@ import {
   AlertCircle
 } from "lucide-react";
 import Link from "next/link";
-import { istHour, sameIstDay } from "@/lib/ids";
+import { DUE_SOON_DAYS } from "@/src/domains/joining/renewals";
+import { formatIST, istDateInput, istHour, sameIstDay } from "@/lib/ids";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +56,7 @@ export default async function StudentDashboardPage() {
         academicYear: batches.academicYear,
         schedule: batches.schedule,
         isActive: batches.isActive,
+        paidUntil: enrollments.paidUntil,
         teacherName: profiles.fullName,
       })
       .from(enrollments)
@@ -69,15 +73,18 @@ export default async function StudentDashboardPage() {
   const studentAttempts: any[] = studentProfile ? attemptRows : [];
 
   // Round 2: what needs the batches, together.
-  const [allSessions, studentAssignments, liveQuizzes]: [any[], any[], Awaited<ReturnType<typeof openQuizzesFor>>] = batchIds.length
+  const [allSessions, studentAssignments, liveQuizzes, notices]: [any[], any[], Awaited<ReturnType<typeof openQuizzesFor>>, Awaited<ReturnType<typeof announcementsFor>>] = batchIds.length
     ? await Promise.all([
         db.select().from(classSessions).where(inArray(classSessions.batchId, batchIds)).orderBy(classSessions.startsAt),
         db.select().from(assignments).where(inArray(assignments.batchId, batchIds)).orderBy(desc(assignments.dueAt)),
         openQuizzesFor(batchIds, profile.id),
+        announcementsFor(batchIds),
       ])
-    : [[], [], []];
+    : [[], [], [], []];
 
   const now = new Date();
+  const soon = istDateInput(new Date(now.getTime() + DUE_SOON_DAYS * 86_400_000));
+  const feeDue = myBatches.filter((b) => b.isActive && b.paidUntil && b.paidUntil <= soon);
 
   // Sort and split sessions
   const activeSessions = allSessions.filter(
@@ -209,6 +216,25 @@ export default async function StudentDashboardPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16 px-4">
       <LiveQuizBanner quizzes={liveQuizzes} />
+
+      {feeDue.map((b) => (
+        <Link key={b.id} href="/dashboard/my-payments" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-5 hover:bg-paper">
+          <span className="text-sm text-ink-700"><strong className="font-semibold text-ink-900">{b.name}</strong> <DueBadge paidUntil={b.paidUntil} /></span>
+          <span className="text-sm font-semibold text-ink-900 underline">Renew your plan</span>
+        </Link>
+      ))}
+
+      {notices.length > 0 && (
+        <section aria-label="Announcements" className="space-y-3">
+          {notices.map(({ a, batchName }) => (
+            <article key={a.id} className="rounded-2xl border border-line bg-white p-5">
+              <h2 className="font-semibold text-ink-900">{a.title}</h2>
+              <p className="text-xs text-ink-500">{batchName ?? "For everyone"} · {formatIST(a.createdAt, { dateStyle: "medium" })}</p>
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink-700">{a.body}</p>
+            </article>
+          ))}
+        </section>
+      )}
 
       {/* 1. HERO SECTION */}
       <div id="hero-greeting-card" className="relative overflow-hidden bg-white border border-line/80 rounded-2xl p-8">

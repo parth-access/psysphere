@@ -44,6 +44,7 @@ const NAV_ITEMS = [
   { label: "Fees due", href: "/dashboard/fees-due", icon: CalendarClock, roles: ["admin"] },
   { label: "Students", href: "/dashboard/students", icon: Users, roles: ["admin"] },
   { label: "Batches", href: "/dashboard/batches", icon: Layers, roles: ["admin"] },
+  { label: "Announcements", href: "/dashboard/announcements", icon: Megaphone, roles: ["admin"] },
   { label: "Classes", href: "/dashboard/classes", icon: BookOpen, roles: ["admin", "teacher"] },
   { label: "Attendance", href: "/dashboard/attendance", icon: CalendarCheck, roles: ["admin", "teacher"] },
   { label: "Assignments", href: "/dashboard/assignments", icon: ClipboardList, roles: ["admin", "teacher", "student"] },

@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 type StatusType = 
   | "pending" | "approved" | "completed" | "cancelled" | "active" | "warning" | "scheduled" | "upcoming"
   | "paid" | "enrolled" | "declined"
-  | "ENROLLED" | "ACTIVE" | "INACTIVE" | "ALUMNI";
+  | "inactive" | "ENROLLED" | "ACTIVE" | "INACTIVE" | "ALUMNI";
 
 interface StatusBadgeProps {
   status: StatusType | string;
@@ -37,6 +37,7 @@ export function StatusBadge({ status, className }: StatusBadgeProps) {
     completed: "Completed",
     cancelled: "Cancelled",
     active: "Active",
+    inactive: "Closed",
     warning: "Warning",
     scheduled: "Scheduled",
     upcoming: "Upcoming",

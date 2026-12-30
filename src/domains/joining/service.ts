@@ -326,13 +326,14 @@ export async function reopenJoinRequest(id: string) {
 export async function getRequestByPayToken(rawToken: string) {
   if (!/^[a-f0-9]{64}$/.test(rawToken)) return null;
   const [row] = await db
-    .select({ request: joinRequests, batchName: batches.name, schedule: batches.schedule })
+    .select({ request: joinRequests, batchName: batches.name, schedule: batches.schedule, running: batches.isActive })
     .from(joinRequests)
     .innerJoin(batches, eq(batches.id, joinRequests.batchId))
     .where(eq(joinRequests.payTokenHash, hashToken(rawToken)))
     .limit(1);
   if (!row) return null;
-  const expired = !row.request.payTokenExpiresAt || row.request.payTokenExpiresAt < new Date();
+  // Nobody can pay for a batch that has been closed.
+  const expired = !row.running || !row.request.payTokenExpiresAt || row.request.payTokenExpiresAt < new Date();
   return { ...row, expired };
 }
 

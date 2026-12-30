@@ -1,244 +1,172 @@
-import { PageHeader } from "@/features/dashboard/ui/PageHeader";
-import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
-import { StatusBadge } from "@/features/dashboard/ui/StatusBadge";
-import { db } from "@/db";
-import { profiles } from "@/db/schema/core/profiles";
-import { studentProfiles } from "@/db/schema/core/studentProfiles";
-import { enrollments } from "@/db/schema/core/enrollments";
-import { batches } from "@/db/schema/core/batches";
-import { eq, and } from "drizzle-orm";
 import Link from "next/link";
-import { ArrowLeft, User, Mail, Calendar, GraduationCap, Phone, Clock, FileText } from "lucide-react";
+import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { AccountSwitch } from "@/features/dashboard/ui/AccountSwitch";
+import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
+import { DueBadge } from "@/features/dashboard/ui/DueBadge";
+import { PaymentFields } from "@/features/dashboard/ui/PaymentFields";
+import { StatCard } from "@/features/dashboard/ui/StatCard";
+import { ActionForm } from "@/features/shared/ui/ActionForm";
+import { FormField, fieldClass } from "@/features/shared/ui/FormField";
+import { formatIST, isUuid, istDateInput } from "@/lib/ids";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
+import { paymentLabel } from "@/src/domains/joining/plans";
+import { studentRecord } from "@/src/domains/users/studentRecord";
+import { changeStudentEmailAction, recordRenewalAction, setDueDateAction, updateStudentAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
-interface PageProps {
-  params: Promise<{ id: string }>;
-}
+const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const day = (d: Date | null) => formatIST(d, { dateStyle: "medium" });
+const summary = "cursor-pointer text-sm font-semibold text-ink-900";
 
-export default async function StudentDetailsPage({ params }: PageProps) {
+export default async function StudentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ added?: string }> }) {
   await enforcePageRole([ROLES.ADMIN]);
-  const resolvedParams = await params;
-  const studentId = resolvedParams.id;
-
-  const studentResult = await db
-    .select({
-      id: profiles.id,
-      fullName: profiles.fullName,
-      email: profiles.email,
-      isActive: profiles.isActive,
-      createdAt: profiles.createdAt,
-      admissionNumber: studentProfiles.admissionNumber,
-      enrollmentDate: studentProfiles.enrollmentDate,
-      guardianName: studentProfiles.guardianName,
-      guardianEmail: studentProfiles.guardianEmail,
-      guardianPhone: studentProfiles.guardianPhone,
-      notes: studentProfiles.notes,
-      batchName: batches.name,
-      classLevel: batches.classLevel,
-      enrollmentStatus: enrollments.status,
-      enrolledAt: enrollments.enrolledAt,
-    })
-    .from(profiles)
-    .leftJoin(studentProfiles, eq(profiles.id, studentProfiles.profileId))
-    .leftJoin(
-      enrollments,
-      and(
-        eq(studentProfiles.profileId, enrollments.studentProfileId),
-        eq(enrollments.status, "active")
-      )
-    )
-    .leftJoin(batches, eq(enrollments.batchId, batches.id))
-    .where(and(eq(profiles.id, studentId), eq(profiles.role, "student")))
-    .limit(1);
-
-  const student = studentResult[0];
-
-  if (!student) {
-    return (
-      <div className="p-8 text-center text-ink-500 max-w-xl mx-auto mt-12 bg-white rounded-2xl border border-line space-y-4">
-        <h2 className="text-xl font-bold font-serif text-ink-900">Student Profile Not Found</h2>
-        <p className="text-sm text-ink-500">The student record with the specified ID does not exist in the system database.</p>
-        <Link 
-          href="/dashboard/students" 
-          className="inline-flex items-center gap-2 px-4 py-2 bg-brand-primary text-white rounded-xl text-sm font-semibold hover:bg-brand-primary-hover transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Students List
-        </Link>
-      </div>
-    );
-  }
-
-  const formattedEnrollmentDate = student.enrollmentDate
-    ? new Date(student.enrollmentDate).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata",
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : null;
-
-  const formattedAccountCreatedDate = student.createdAt
-    ? new Date(student.createdAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata",
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : null;
+  const { id } = await params;
+  const { added } = await searchParams;
+  const record = isUuid(id) ? await studentRecord(id) : null;
+  if (!record) notFound();
+  const { p, sp, places, attendance: att, marks, payments } = record;
+  const today = istDateInput(new Date());
+  const current = places.filter((x) => x.e.status === "active");
+  const left = places.filter((x) => x.e.status !== "active");
+  // An excused class counts neither for nor against them.
+  const counted = att.marked - att.excused;
+  const paid = payments.reduce((sum, { r }) => sum + r.amountInr - (r.refundedInr ?? 0), 0);
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
-      {/* Navigation and Top Bar */}
-      <div className="flex flex-col gap-4">
-        <div>
-          <Link 
-            href="/dashboard/students" 
-            className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 font-medium transition-colors mb-2"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Students
-          </Link>
+    <div className="mx-auto max-w-7xl space-y-6">
+      <Link href="/dashboard/students" className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-500 hover:text-ink-900">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All students
+      </Link>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-serif text-3xl text-ink-900">{p.fullName}</h1>
+          <p className="break-words text-sm text-ink-500">
+            {[sp?.admissionNumber, p.email, p.phone, `joined ${day(p.createdAt)}`].filter(Boolean).join(" · ")}
+          </p>
+          {!p.isActive && <p className="mt-2 inline-block rounded-full bg-rose-100 px-3 py-1 text-sm font-semibold text-rose-600">Account switched off: they can’t log in</p>}
         </div>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-full bg-brand-primary text-white flex items-center justify-center font-bold text-2xl border border-brand-primary/10">
-              {student.fullName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-            </div>
-            <div>
-              <div className="flex items-center gap-3">
-                <h1 className="text-2xl font-serif font-bold text-ink-900 tracking-tight">{student.fullName}</h1>
-                <StatusBadge status={student.isActive ? "active" : "inactive"} />
-              </div>
-              <p className="text-sm text-ink-500 font-mono mt-1">Student UID: {student.id}</p>
-            </div>
-          </div>
-        </div>
+        <AccountSwitch id={p.id} name={p.fullName} isActive={p.isActive} />
       </div>
 
-      {/* Grid Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* Main Student Information */}
-        <div className="lg:col-span-2 space-y-8">
-          
-          {/* Identity & Basic Info */}
-          <DashboardCard title="Personal Information">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 p-1">
-              <div className="flex items-start gap-3">
-                <User className="w-5 h-5 text-ink-500 mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Full Name</p>
-                  <p className="text-sm font-medium text-ink-900">{student.fullName}</p>
-                </div>
-              </div>
-              
-              <div className="flex items-start gap-3">
-                <Mail className="w-5 h-5 text-ink-500 mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Email Address</p>
-                  <p className="text-sm font-medium text-ink-900">{student.email}</p>
-                </div>
-              </div>
+      {added && (
+        <p role="status" className="rounded-xl bg-sage-100 px-4 py-3 text-sm font-medium text-sage-600">
+          {added === "emailed"
+            ? "Student added. We’ve emailed them a link to set their password."
+            : "Student added, but the email didn’t go. Ask them to use “Forgot password” on the log-in page."}
+        </p>
+      )}
 
-              <div className="flex items-start gap-3">
-                <Calendar className="w-5 h-5 text-ink-500 mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Admission/Registration Date</p>
-                  <p className="text-sm font-medium text-ink-900">{formattedEnrollmentDate || "Not recorded"}</p>
-                </div>
-              </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatCard label="Attendance" value={counted ? `${Math.round((att.present / counted) * 100)}%` : "–"} hint={counted ? `${att.present} of ${counted} classes` : "No classes marked yet"} />
+        <StatCard label="Batches" value={current.length} hint={current.map((x) => x.batchName).join(", ") || "Not in a batch"} />
+        <StatCard label="Paid in total" value={inr(paid)} hint={`${payments.length} payment${payments.length === 1 ? "" : "s"}`} />
+      </div>
 
-              <div className="flex items-start gap-3">
-                <Clock className="w-5 h-5 text-ink-500 mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Profile Created At</p>
-                  <p className="text-sm font-medium text-ink-900">{formattedAccountCreatedDate || "Not recorded"}</p>
-                </div>
-              </div>
-            </div>
-          </DashboardCard>
-
-          {/* Academic Enrollment Profile */}
-          <DashboardCard title="Academic Profile & Placement">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 p-1">
-              <div>
-                <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Admission Number</p>
-                <p className="text-sm font-mono font-medium text-ink-900 bg-paper border border-line rounded-lg px-2.5 py-1.5 w-fit">
-                  {student.admissionNumber || "Pending Assignment"}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Cohort Batch</p>
-                <p className="text-sm font-medium text-ink-900">{student.batchName || "No assigned batch"}</p>
-              </div>
-
-              <div>
-                <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Class Level</p>
-                <p className="text-sm font-medium text-ink-900 capitalize">
-                  {student.classLevel ? student.classLevel.replace("_", " ") : "Not selected"}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Enrollment Status</p>
-                <div className="mt-1">
-                  <StatusBadge status={student.enrollmentStatus || "inactive"} />
-                </div>
-              </div>
-            </div>
-          </DashboardCard>
-
-          {/* Internal Notes */}
-          {student.notes && (
-            <DashboardCard title="Academic Notes">
-              <div className="flex gap-3 items-start p-1">
-                <FileText className="w-5 h-5 text-ink-500 mt-0.5 shrink-0" />
-                <div className="space-y-1">
-                  <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider">Staff Annotations</p>
-                  <p className="text-sm text-ink-700 whitespace-pre-wrap leading-relaxed">{student.notes}</p>
-                </div>
-              </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          {current.length === 0 && (
+            <DashboardCard title="Batches">
+              <p className="text-sm text-ink-500">Not in a batch now. Open a <Link href="/dashboard/batches" className="font-semibold text-ink-900 underline">batch</Link> to put them in it, or <Link href="/dashboard/students/new" className="font-semibold text-ink-900 underline">add them with a payment</Link>.</p>
             </DashboardCard>
           )}
-
-        </div>
-
-        {/* Guardian / Support Information */}
-        <div className="space-y-8">
-          
-          <DashboardCard title="Guardian Information">
-            <div className="space-y-6 p-1">
-              <div className="flex items-start gap-3">
-                <User className="w-5 h-5 text-ink-500 mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Primary Guardian Name</p>
-                  <p className="text-sm font-medium text-ink-900">{student.guardianName || "Not provided"}</p>
-                </div>
+          {current.map((x) => (
+            <DashboardCard key={x.e.id} title={x.batchName} action={<DueBadge paidUntil={x.e.paidUntil} />}>
+              <div className="space-y-4">
+                <p className="text-sm text-ink-500">
+                  In this batch since {day(x.e.enrolledAt)}. <Link href={`/dashboard/batches/${x.batchId}`} className="font-semibold text-ink-900 underline">Open batch</Link>
+                </p>
+                {x.running ? (
+                  <details className="rounded-xl border border-line p-4">
+                    <summary className={summary}>Record a payment</summary>
+                    <ActionForm action={recordRenewalAction} submit="Save payment" clear className="mt-4 space-y-4">
+                      <input type="hidden" name="enrollmentId" value={x.e.id} />
+                      <PaymentFields classLevel={x.classLevel} today={today} />
+                      <p className="text-[13px] text-ink-500">The plan’s time is added from the current due date, and the student gets an email.</p>
+                    </ActionForm>
+                  </details>
+                ) : (
+                  <p className="text-sm text-ink-500">This batch is closed.</p>
+                )}
+                <details className="rounded-xl border border-line p-4">
+                  <summary className={summary}>Change the due date</summary>
+                  <ActionForm action={setDueDateAction} submit="Save date" tone="plain" className="mt-4 space-y-4">
+                    <input type="hidden" name="enrollmentId" value={x.e.id} />
+                    <FormField label="Next fee due" hint="Leave empty for no due date.">
+                      <input key={x.e.paidUntil} name="paidUntil" type="date" defaultValue={x.e.paidUntil ?? ""} className={fieldClass} />
+                    </FormField>
+                  </ActionForm>
+                </details>
               </div>
+            </DashboardCard>
+          ))}
 
-              <div className="flex items-start gap-3">
-                <Mail className="w-5 h-5 text-ink-500 mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Guardian Email</p>
-                  <p className="text-sm font-medium text-ink-900">{student.guardianEmail || "Not provided"}</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <Phone className="w-5 h-5 text-ink-500 mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs text-ink-500 font-semibold uppercase tracking-wider mb-1">Guardian Contact Phone</p>
-                  <p className="text-sm font-medium text-ink-900">{student.guardianPhone || "Not provided"}</p>
-                </div>
-              </div>
-            </div>
+          <DashboardCard title="Marks">
+            {marks.length === 0 ? <p className="text-sm text-ink-500">No marks yet.</p> : (
+              <ul className="divide-y divide-line">
+                {marks.map((m) => (
+                  <li key={`${m.kind}-${m.id}-${m.at?.getTime()}`} className="flex items-center justify-between gap-4 py-3">
+                    <div className="min-w-0">
+                      <Link href={m.href} className="font-medium text-ink-900 underline-offset-2 hover:underline">{m.title}</Link>
+                      <p className="text-sm text-ink-500">{m.kind} · {day(m.at)}</p>
+                    </div>
+                    <span className="shrink-0 font-semibold tabular-nums text-ink-900">{m.marks} / {m.max}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </DashboardCard>
 
+          <DashboardCard title="Payments">
+            {payments.length === 0 ? <p className="text-sm text-ink-500">No payments yet.</p> : (
+              <ul className="divide-y divide-line">
+                {payments.map(({ r, batchName }) => (
+                  <li key={r.id} className="flex items-center justify-between gap-4 py-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-ink-900">{r.planName}</p>
+                      <p className="break-words text-sm text-ink-500">{[batchName, day(r.paidAt), paymentLabel(r), r.refundedInr && `${inr(r.refundedInr)} refunded`].filter(Boolean).join(" · ")}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="font-semibold tabular-nums text-ink-900">{inr(r.amountInr)}</p>
+                      <Link href={`/dashboard/my-payments/${r.id}`} className="text-sm font-semibold text-ink-900 underline">Receipt</Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DashboardCard>
         </div>
 
+        <div className="space-y-6">
+          <DashboardCard title="Details">
+            <ActionForm action={updateStudentAction} submit="Save details">
+              <input type="hidden" name="studentId" value={p.id} />
+              <FormField label="Full name"><input name="fullName" required maxLength={100} defaultValue={p.fullName} className={fieldClass} /></FormField>
+              <FormField label="Phone"><input name="phone" type="tel" defaultValue={p.phone ?? ""} className={fieldClass} /></FormField>
+              <FormField label="Parent’s name"><input name="guardianName" maxLength={100} defaultValue={sp?.guardianName ?? ""} className={fieldClass} /></FormField>
+              <FormField label="Parent’s phone"><input name="guardianPhone" type="tel" defaultValue={sp?.guardianPhone ?? ""} className={fieldClass} /></FormField>
+              <FormField label="Parent’s email" hint="Weekly reports go here. Empty means the student gets them."><input name="guardianEmail" type="email" defaultValue={sp?.guardianEmail ?? ""} className={fieldClass} /></FormField>
+              <FormField label="Notes" hint="Only admins see these."><textarea name="notes" rows={4} maxLength={5000} defaultValue={sp?.notes ?? ""} className={fieldClass} /></FormField>
+            </ActionForm>
+          </DashboardCard>
+          <DashboardCard title="Login email">
+            <ActionForm action={changeStudentEmailAction} submit="Send confirmation" tone="plain">
+              <input type="hidden" name="studentId" value={p.id} />
+              <FormField label="New email" hint={`Now ${p.email}. It changes once they open the link we send to the new address.`}>
+                <input name="email" type="email" required className={fieldClass} />
+              </FormField>
+            </ActionForm>
+          </DashboardCard>
+          {left.length > 0 && (
+            <DashboardCard title="Earlier batches">
+              <ul className="space-y-2 text-sm text-ink-500">
+                {left.map((x) => <li key={x.e.id}><span className="font-medium text-ink-900">{x.batchName}</span> · left {day(x.e.leftAt)}</li>)}
+              </ul>
+            </DashboardCard>
+          )}
+        </div>
       </div>
     </div>
   );

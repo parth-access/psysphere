@@ -312,3 +312,22 @@ flow("a declined request can be reopened, unless the student has asked again", a
   await join(batchId, "asha@example.com");
   await assert.rejects(joining.reopenJoinRequest(id), /newer request/);
 });
+
+flow("a refund comes off the totals and can't be more than was paid", async () => {
+  const { orderId } = await joining.createOrderForPayToken(await payToken(await addBatch("Evening", "open", 5), "asha@example.com"));
+  await sendWebhook(orderId, "pay_1");
+  const { paymentsByMonth, recordRefund } = await import("./payments");
+  const { id, amount_inr: amount } = await requestFor("asha@example.com");
+  await assert.rejects(recordRefund(id, amount + 1, null), /can't be more/);
+  await recordRefund(id, 500, "left early");
+  assert.equal((await paymentsByMonth())[0].amountInr, amount - 500);
+  await recordRefund(id, 0, null);
+  assert.equal((await paymentsByMonth())[0].amountInr, amount);
+});
+
+flow("nobody can pay for a batch that has been closed", async () => {
+  const batchId = await addBatch("Evening", "open", 5);
+  const token = await payToken(batchId, "asha@example.com");
+  await database!.sql`update batches set is_active = false where id = ${batchId}`;
+  await assert.rejects(joining.createOrderForPayToken(token), /expired/);
+});

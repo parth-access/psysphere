@@ -1,172 +1,63 @@
 "use server";
 
-import { db } from "@/db";
-import { classSessions } from "@/db/schema/academic/classSessions";
-import { batches } from "@/db/schema/core/batches";
-import { profiles } from "@/db/schema/core/profiles";
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/server/authorization/requireRole";
-import { and, eq } from "drizzle-orm";
+import { after } from "next/server";
 import { z } from "zod";
-import { getConnectedClient, createCalendarEvent, generateDeterministicUuid, findCalendarEventBySessionId, deleteCalendarEvent } from "@/server/integrations/google";
+import { requireRole } from "@/server/authorization/requireRole";
+import { fields, formResult, type FormState } from "@/server/formResult";
+import { cancelClass, scheduleClasses, tellStudents, updateClass, type ClassDetails } from "@/src/domains/classes/service";
 
-const createClassSessionSchema = z.object({
-  batchId: z.string().uuid("Invalid Batch ID format"),
-  title: z.string().min(1, "Session title is required").max(100, "Title too long"),
-  topicTitle: z.string().min(1, "Topic title is required").max(200, "Topic too long"),
-  dateStr: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format (must be YYYY-MM-DD)"),
-  timeStr: z.string().regex(/^\d{2}:\d{2}$/, "Invalid time format (must be HH:MM)"),
-  durationMin: z.number().int().positive("Duration must be a positive number"),
-});
-
-export async function createClassSessionAction(formData: FormData) {
-  // Allow admins and teachers to manage class sessions
-  const profile = await requireRole(["admin", "teacher"]);
-
-  const rawBatchId = formData.get("batchId") as string;
-  const rawTitle = formData.get("title") as string;
-  const rawTopicTitle = formData.get("topicTitle") as string;
-  const rawDateStr = formData.get("date") as string;
-  const rawTimeStr = formData.get("time") as string;
-  const rawDurationMin = Number(formData.get("duration") || "60");
-
-  const validated = createClassSessionSchema.parse({
-    batchId: rawBatchId,
-    title: rawTitle,
-    topicTitle: rawTopicTitle,
-    dateStr: rawDateStr,
-    timeStr: rawTimeStr,
-    durationMin: rawDurationMin,
+const classSchema = z
+  .object({
+    title: z.string().min(1, "Enter the class title").max(100, "Keep the title under 100 letters"),
+    topicTitle: z.string().min(1, "Enter the topic").max(200, "Keep the topic under 200 letters"),
+    date: z.iso.date("Choose a date"),
+    time: z.string().regex(/^\d{2}:\d{2}$/, "Choose a time"),
+    duration: z.coerce.number("Choose the length").int().min(5, "Choose the length").max(600, "That class is too long"),
+  })
+  // The form's date and time are Indian time.
+  .transform(({ title, topicTitle, date, time, duration }): ClassDetails => {
+    const startsAt = new Date(`${date}T${time}:00+05:30`);
+    return { title, topicTitle, startsAt, endsAt: new Date(startsAt.getTime() + duration * 60_000) };
   });
 
-  // Verify Google Calendar is connected
-  const connection = await getConnectedClient();
-  if (!connection) {
-    if (profile.role === "admin") {
-      throw new Error(
-        "Google Calendar integration is not connected. Please connect and authorize the institutional Google account in the Settings page."
-      );
-    } else {
-      throw new Error(
-        "Google Calendar service is currently offline. Please contact your administrator to configure and connect the system Google account."
-      );
+const refresh = () => revalidatePath("/dashboard", "layout");
+
+export async function createClassSessionAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return formResult(async () => {
+    const me = await requireRole(["admin", "teacher"]);
+    const batchId = z.guid("Choose a batch").parse(fd.get("batchId"));
+    const weeks = z.coerce.number().int().min(1).max(24).parse(fd.get("weeks"));
+    try {
+      const { added, skipped } = await scheduleClasses(me, batchId, classSchema.parse(fields(fd)), weeks);
+      const clash = skipped.length ? `The batch already had a class on ${skipped.join("; ")}.` : "";
+      return `${added === 0 ? "Nothing added." : added === 1 ? "Class scheduled." : `${added} classes scheduled.`} ${clash}`.trim();
+    } finally {
+      refresh();
     }
-  }
+  });
+}
 
-  // Fetch target batch
-  const [batch] = await db
-    .select()
-    .from(batches)
-    .where(eq(batches.id, validated.batchId))
-    .limit(1);
+export async function updateClassAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return formResult(async () => {
+    const me = await requireRole(["admin", "teacher"]);
+    const details = classSchema.parse(fields(fd));
+    const { batchId, batchName, movedFrom } = await updateClass(me, z.guid().parse(fd.get("sessionId")), details);
+    // Emails go one at a time, so they carry on after the page has answered.
+    if (movedFrom) after(() => tellStudents(batchId, { batchName, title: details.title, from: movedFrom, to: details.startsAt }));
+    refresh();
+    return movedFrom ? "Saved. Students are being emailed the new time." : "Saved.";
+  });
+}
 
-  if (!batch) {
-    throw new Error("Cohort batch does not exist");
-  }
-
-  // Teacher-specific authorization check: must be assigned to this batch
-  if (profile.role === "teacher" && batch.teacherId !== profile.id) {
-    throw new Error("Unauthorized: You are not assigned as the instructor for this cohort batch.");
-  }
-
-  const sessionTeacherId = batch.teacherId;
-  if (!sessionTeacherId) {
-    throw new Error("Cannot schedule a class for a batch with no assigned instructor.");
-  }
-
-  // Verify referenced teacher is active and is a teacher
-  const [teacher] = await db
-    .select()
-    .from(profiles)
-    .where(
-      and(
-        eq(profiles.id, sessionTeacherId),
-        eq(profiles.role, "teacher"),
-        eq(profiles.isActive, true)
-      )
-    )
-    .limit(1);
-
-  if (!teacher) {
-    throw new Error("Assigned teacher is inactive or does not exist.");
-  }
-
-  // Explicit time semantics parsed relative to India timezone (Asia/Kolkata: UTC+5:30)
-  const startsAt = new Date(`${validated.dateStr}T${validated.timeStr}:00+05:30`);
-  const endsAt = new Date(startsAt.getTime() + validated.durationMin * 60 * 1000);
-
-  // Pre-generate stable session UUID BEFORE creating Google Calendar event
-  const sessionId = generateDeterministicUuid(`${validated.batchId}:${startsAt.getTime()}`);
-
-  // 1. Prevent duplicate class session creation in db
-  const [duplicateSession] = await db
-    .select()
-    .from(classSessions)
-    .where(eq(classSessions.id, sessionId))
-    .limit(1);
-
-  if (duplicateSession) {
-    // Gracefully return if session is already stored
-    return;
-  }
-
-  let googleEventId: string | null = null;
-  let meetUrl: string | null = null;
-  let isNewEvent = false;
-
-  // 2. High operational resiliency: check if event already exists on Google Calendar by private extended property to avoid duplicate events on retry
-  const existingGoogleEvent = await findCalendarEventBySessionId(sessionId);
-  if (existingGoogleEvent) {
-    googleEventId = existingGoogleEvent.eventId;
-    meetUrl = existingGoogleEvent.meetUrl;
-  } else {
-    // 3. Create the Google Calendar event with Google Meet videoconference
-    const createdEvent = await createCalendarEvent({
-      sessionId,
-      title: validated.title,
-      batchName: batch.name,
-      topicTitle: validated.topicTitle,
-      startsAt,
-      endsAt,
-      teacherName: teacher.fullName,
-    });
-    googleEventId = createdEvent.eventId;
-    meetUrl = createdEvent.meetUrl;
-    isNewEvent = true;
-  }
-
-  // 4. Record class session details in our database with robust compensation
-  try {
-    await db.insert(classSessions).values({
-      id: sessionId,
-      batchId: validated.batchId,
-      teacherId: sessionTeacherId,
-      title: validated.title,
-      topicTitle: validated.topicTitle,
-      meetingUrl: meetUrl!,
-      startsAt,
-      endsAt,
-      status: "scheduled",
-      googleEventId,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-  } catch (dbError: any) {
-    if (isNewEvent && googleEventId) {
-      console.warn(`Database insert failed for sessionId ${sessionId}. Attempting compensation by deleting Google Calendar event ${googleEventId}...`);
-      try {
-        await deleteCalendarEvent(googleEventId);
-        console.log(`Successfully compensated by deleting Google Calendar event ${googleEventId} for sessionId ${sessionId}.`);
-      } catch (compensationError: any) {
-        console.error(`COMPENSATION FAILURE: Failed to delete Google Calendar event ${googleEventId} during recovery for sessionId ${sessionId}. Manual intervention may be required. Error details: ${compensationError.message || compensationError}`);
-        throw new Error(
-          `Database insertion failed and automatic cleanup of the Google Calendar event failed. Manual reconciliation may be necessary. DB Error: ${dbError.message || dbError}`
-        );
-      }
-    }
-    throw new Error(`Failed to save class session in database. DB Error: ${dbError.message || dbError}`);
-  }
-
-  revalidatePath("/dashboard/classes");
-  revalidatePath("/dashboard");
+export async function cancelClassAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return formResult(async () => {
+    const me = await requireRole(["admin", "teacher"]);
+    const c = await cancelClass(me, z.guid().parse(fd.get("sessionId")));
+    if (c.tellStudents) after(() => tellStudents(c.batchId, { batchName: c.batchName, title: c.title, from: c.startsAt, to: null }));
+    // A refresh would take this form, and its message, off the page.
+    if (!c.calendarCleared) return "Cancelled, but it's still in Google Calendar. Delete it there.";
+    refresh();
+    return "Cancelled.";
+  });
 }

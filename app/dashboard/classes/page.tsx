@@ -1,12 +1,13 @@
-import { SubmitButton } from "@/features/shared/ui/SubmitButton";
+import { ActionForm } from "@/features/shared/ui/ActionForm";
+import { FormField, fieldClass } from "@/features/shared/ui/FormField";
+import { CancelClass, ClassControls } from "@/features/dashboard/ui/ClassControls";
 import { PageHeader } from "@/features/dashboard/ui/PageHeader";
 import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
-import { StatusBadge } from "@/features/dashboard/ui/StatusBadge";
 import { db } from "@/db";
 import { classSessions } from "@/db/schema/academic/classSessions";
 import { batches } from "@/db/schema/core/batches";
 import { eq, desc, isNotNull, and } from "drizzle-orm";
-import { Plus, Video, Calendar as CalendarIcon, Clock, BookOpen, AlertTriangle, ExternalLink } from "lucide-react";
+import { Video, Calendar as CalendarIcon, Clock, BookOpen, AlertTriangle, ExternalLink } from "lucide-react";
 import { createClassSessionAction } from "./actions";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
@@ -16,10 +17,12 @@ import { recordingsFor, settleRecordings, type Recording } from "@/src/domains/r
 import { isWatchable } from "@/src/domains/recordings/limits";
 import { teacherQuizzesFor } from "@/src/domains/quizzes/service";
 import { QuizLink } from "@/features/quizzes/ui/QuizLink";
-import { formatIST } from "@/lib/ids";
+import { formatIST, istDateInput } from "@/lib/ids";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+/** Weekly repeats and emails to a whole batch take a while. */
+export const maxDuration = 300;
 import { getSettings } from "@/src/domains/settings/service";
 
 function recordingSummary(r: Recording | undefined): RecordingSummary {
@@ -207,6 +210,7 @@ export default async function ClassesPage() {
                         </a>
                       </div>
                     </div>
+                    <ClassControls cls={featuredNextSession} />
                   </div>
 
                   {/* REMAINING CLASSES LIST */}
@@ -274,6 +278,7 @@ export default async function ClassesPage() {
                                   </a>
                                 </div>
                               </div>
+                              <ClassControls cls={cls} />
                             </DashboardCard>
                           );
                         })}
@@ -365,6 +370,9 @@ export default async function ClassesPage() {
                               driveReady={hasDriveScope(googleConnection?.scopes)}
                               isAdmin={profile.role === "admin"}
                             />
+                            {!recordings.get(cls.id) && (
+                              <CancelClass cls={cls} label="This class didn’t happen" message={`Mark “${cls.title}” as not held? Its attendance is removed and it stops counting in reports. This can’t be undone.`} />
+                            )}
                           </div>
                         )}
                       </div>
@@ -384,7 +392,7 @@ export default async function ClassesPage() {
 
         {/* Schedule Sidepanel Form */}
         <div className="space-y-6">
-          <DashboardCard title="Schedule Lecture">
+          <DashboardCard title="Schedule a class">
             {batchesList.length === 0 ? (
               <div className="text-center py-6 text-sm text-ink-500 p-2">
                 <p className="font-medium text-gold-700 bg-marigold-100 border border-marigold-100 p-4 rounded-xl">
@@ -395,130 +403,39 @@ export default async function ClassesPage() {
                 </p>
               </div>
             ) : (
-              <form action={createClassSessionAction} className="space-y-4">
-                <div>
-                  <label className="text-xs font-semibold text-ink-700 uppercase tracking-wider block mb-1">Target Batch Cohort</label>
-                  <select 
-                    name="batchId" 
-                    required 
-                    className="w-full px-4 py-2 border border-line rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary"
-                  >
-                    {batchesList.map((batch) => (
-                      <option key={batch.id} value={batch.id}>{batch.name}</option>
-                    ))}
+              <ActionForm action={createClassSessionAction} submit="Schedule class" clear buttonClassName="w-full min-h-11">
+                <FormField label="Batch">
+                  <select name="batchId" required className={fieldClass}>
+                    {batchesList.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}
                   </select>
+                </FormField>
+                <FormField label="Title"><input name="title" required maxLength={100} placeholder="e.g. Cognitive Psychology Intro" className={fieldClass} /></FormField>
+                <FormField label="Topic"><input name="topicTitle" required maxLength={200} placeholder="e.g. Memory structures and processing" className={fieldClass} /></FormField>
+                <div className="grid grid-cols-2 gap-3">
+                  <FormField label="Date"><input type="date" name="date" required defaultValue={istDateInput(new Date())} className={fieldClass} /></FormField>
+                  <FormField label="Starts at"><input type="time" name="time" required defaultValue={settings.defaultClassTime} className={fieldClass} /></FormField>
                 </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-ink-700 uppercase tracking-wider block mb-1">Class/Lecture Title</label>
-                  <input 
-                    type="text" 
-                    name="title" 
-                    required 
-                    placeholder="e.g. Cognitive Psychology Intro" 
-                    className="w-full px-4 py-2 border border-line rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-ink-700 uppercase tracking-wider block mb-1">Lesson Topic</label>
-                  <input 
-                    type="text" 
-                    name="topicTitle" 
-                    required 
-                    placeholder="e.g. Memory structures and processing" 
-                    className="w-full px-4 py-2 border border-line rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary"
-                  />
-                </div>
-
-                {/* Meet integration alert badge */}
-                <div className="bg-paper border border-line p-4 rounded-xl space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-brand-primary">
-                    <Video className="w-4 h-4 shrink-0" />
-                    <span>Google Meet Video-Conference</span>
-                  </div>
-                  <p className="text-[11px] text-ink-700 leading-relaxed">
-                    A secure Google Calendar event and unique Google Meet conference room link will be automatically generated and synced upon lecture scheduling.
+                <FormField label="Length">
+                  <select name="duration" defaultValue={String(settings.defaultClassMinutes)} className={fieldClass}>
+                    {[...new Set([45, 60, 75, 90, 120, settings.defaultClassMinutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m} minutes</option>)}
+                  </select>
+                </FormField>
+                <FormField label="Repeat" hint="Adds a class on the same day and time each week. For a batch that meets three days a week, do this once per day.">
+                  <select name="weeks" defaultValue="1" className={fieldClass}>
+                    <option value="1">Just once</option>
+                    {[4, 8, 12, 16, 24].map((n) => <option key={n} value={n}>Every week, {n} classes</option>)}
+                  </select>
+                </FormField>
+                <p className="flex items-start gap-2 text-[13px] text-ink-500">
+                  <Video className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> Each class gets its own Google Meet link. A long repeat takes up to a minute.
+                </p>
+                {!googleConnection && (
+                  <p className="flex items-start gap-2 rounded-xl bg-marigold-100 p-3 text-sm font-medium text-gold-700">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Google Calendar isn’t connected, so classes can’t be scheduled. {profile.role === "admin" ? <a href="/dashboard/settings" className="font-bold underline">Connect it in Settings</a> : "Ask the admin to connect it."}</span>
                   </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-semibold text-ink-700 uppercase tracking-wider block mb-1">Date</label>
-                    <input 
-                      type="date" 
-                      name="date" 
-                      required 
-                      defaultValue={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}
-                      className="w-full px-3 py-2 border border-line rounded-lg text-sm bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-ink-700 uppercase tracking-wider block mb-1">Starts At</label>
-                    <input 
-                      type="time" 
-                      name="time" 
-                      required 
-                      defaultValue={settings.defaultClassTime}
-                      className="w-full px-3 py-2 border border-line rounded-lg text-sm bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-ink-700 uppercase tracking-wider block mb-1">Duration (Minutes)</label>
-                  <select 
-                    name="duration" 
-                    defaultValue={String(settings.defaultClassMinutes)}
-                    className="w-full px-4 py-2 border border-line rounded-xl text-sm bg-white focus:outline-none"
-                  >
-                    {[...new Set([45, 60, 75, 90, 120, settings.defaultClassMinutes])].sort((a, b) => a - b).map((m) => (
-                      <option key={m} value={m}>{m} Minutes</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="pt-2">
-                  {!googleConnection ? (
-                    <div className="space-y-3">
-                      <div className="p-3.5 bg-marigold-100 border border-marigold-100 rounded-xl text-xs text-gold-700 font-medium leading-relaxed flex items-start gap-2">
-                        <AlertTriangle className="w-4 h-4 text-gold-700 shrink-0 mt-0.5" />
-                        <div>
-                          {profile.role === "admin" ? (
-                            <>
-                              <strong>Google integration is not connected.</strong> Please connect and authorize the system Google account first in the{" "}
-                              <a href="/dashboard/settings" className="underline hover:text-gold-700 font-bold">
-                                Settings page
-                              </a>{" "}
-                              before scheduling live lectures.
-                            </>
-                          ) : (
-                            <>
-                              <strong>Google Calendar service is currently offline.</strong> Please contact your administrator to configure the system Google account before scheduling classes.
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <button 
-                        type="button" 
-                        disabled
-                        className="w-full flex items-center justify-center gap-2 bg-paper-deep text-ink-500 py-2.5 rounded-xl text-sm font-semibold cursor-not-allowed"
-                      >
-                        <Plus className="w-4 h-4 text-ink-300" />
-                        Schedule Lecture (Offline)
-                      </button>
-                    </div>
-                  ) : (
-                    <SubmitButton 
-                      type="submit" 
-                      className="w-full flex items-center justify-center gap-2 bg-brand-primary text-white py-2.5 rounded-xl text-sm font-semibold hover:bg-brand-primary-hover transition-colors cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Schedule Lecture
-                    </SubmitButton>
-                  )}
-                </div>
-              </form>
+                )}
+              </ActionForm>
             )}
           </DashboardCard>
         </div>

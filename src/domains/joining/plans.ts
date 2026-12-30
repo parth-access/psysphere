@@ -38,6 +38,36 @@ export function getPlans(classLevel: ClassLevel, track: Track): PricingTier[] {
   return plans[track] ?? [];
 }
 
+/** How many months each plan pays for, from the end of its id ("11-std-half"). */
+const PLAN_MONTHS = { monthly: 1, quarterly: 3, half: 6, yearly: 12 } as const;
+
+export function planMonths(planId: string) {
+  const months = PLAN_MONTHS[planId.split("-").at(-1) as keyof typeof PLAN_MONTHS];
+  if (!months) throw new Error(`Plan ${planId} has no length`);
+  return months;
+}
+
+/** "2027-01-31" plus one month is "2027-02-28": the same day of the month, or its last day if it's shorter. */
+export function addMonths(date: string, months: number) {
+  const [y, m, d] = date.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m + months, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, lastDay))).toISOString().slice(0, 10);
+}
+
+/** Every plan for a class with its full name, for choosing one when renewing or adding a student by hand. */
+export const allPlans = (classLevel: ClassLevel) =>
+  TRACKS.flatMap((track) => getPlans(classLevel, track).map((p) => ({ track, ...findPlan(classLevel, track, p.id)! })));
+
+/** Ways a payment that didn't come through the website can have been made. */
+export const PAYMENT_METHODS = { upi: "UPI", bank: "Bank transfer", cash: "Cash", razorpay: "Razorpay", other: "Other" } as const;
+export type PaymentMethod = keyof typeof PAYMENT_METHODS;
+
+/** "UPI · 412345678901", or the Razorpay payment ID for a payment made on the website. */
+export function paymentLabel(r: { paymentMethod: string | null; paymentReference: string | null; razorpayPaymentId: string | null }) {
+  const method = r.paymentMethod && (PAYMENT_METHODS[r.paymentMethod as PaymentMethod] ?? r.paymentMethod);
+  return [method, r.paymentReference ?? r.razorpayPaymentId].filter(Boolean).join(" · ");
+}
+
 /**
  * Look up a plan on the server. The price always comes from here,
  * never from the browser.

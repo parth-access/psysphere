@@ -22,6 +22,7 @@ import type {
   TeacherActivationPayload,
   WeeklyReportPayload,
   RecordingReadyPayload,
+  NoticePayload,
 } from "./types";
 
 import {
@@ -40,6 +41,7 @@ import {
   getTeacherActivationTemplate,
   getWeeklyReportTemplate,
   getRecordingReadyTemplate,
+  getNoticeTemplate,
 } from "./templates";
 
 /* ============================================================
@@ -312,6 +314,10 @@ export class EmailService {
 
   sendRecordingReady(to: string, p: RecordingReadyPayload, recordingId?: string) {
     return this.send(to, `Recording ready: ${p.classTitle}`, getRecordingReadyTemplate(p), "recording_ready", "class_recording", recordingId);
+  }
+
+  sendNotice(to: string, subject: string, p: NoticePayload, type: string, relatedEntityType?: string, relatedEntityId?: string) {
+    return this.send(to, `${subject} | Saarthi Classes`, getNoticeTemplate(p), type, relatedEntityType, relatedEntityId);
   }
 
   sendTeacherActivation(to: string, p: TeacherActivationPayload, teacherId?: string): Promise<SendEmailResponse> {

@@ -109,6 +109,17 @@ export interface WeeklyReportPayload {
   dashboardUrl: string;
 }
 
+/** A short email with its own words: renewals, class changes, announcements. All plain text. */
+export interface NoticePayload {
+  eyebrow: string;
+  heading: string;
+  name: string;
+  /** One paragraph each. */
+  lines: string[];
+  rows?: [string, string][];
+  button?: { href: string; label: string };
+}
+
 export interface RecordingReadyPayload {
   studentName: string;
   classTitle: string;

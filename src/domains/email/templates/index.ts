@@ -16,6 +16,7 @@ import type {
   TeacherActivationPayload,
   WeeklyReportPayload,
   RecordingReadyPayload,
+  NoticePayload,
 } from "../types";
 
 /** Escape user-supplied text before putting it into email HTML. */
@@ -215,12 +216,12 @@ export function getEnrollmentConfirmedTemplate(x: EnrollmentConfirmedPayload): s
     ${eyebrow("Welcome")}
     ${h1("Welcome to Saarthi Classes!")}
     ${p(`Hi ${e(firstName(x.studentName))},`)}
-    ${p(`We've received your payment and your seat in <strong style="color:${C.ink900};">${e(x.batchName)}</strong> is confirmed. We're so glad you're here.`)}
+    ${p(`${x.amountInr > 0 ? "We've received your payment and your" : "Your"} seat in <strong style="color:${C.ink900};">${e(x.batchName)}</strong> is confirmed. We're so glad you're here.`)}
     ${details([
       ["Student ID", e(x.studentId)],
       ["Login email", e(x.email)],
       ["Plan", `${e(x.planName)} · ${e(inr(x.amountInr))}`],
-      ["Payment ID", e(x.paymentId)],
+      ["Payment", e(x.paymentId)],
     ])}
     ${p(`One last step: set your password. Your dashboard has your class timings, Google Meet links, assignments, tests and notes.`)}
     ${button(x.passwordSetupUrl, "Set my password")}
@@ -294,6 +295,18 @@ export function getTeacherActivationTemplate(x: TeacherActivationPayload): strin
     ${fallbackLink(x.passwordSetupUrl)}
     ${signOff}`;
   return renderBaseEmailLayout("Your teacher account | Saarthi Classes", content, `Set your password to start teaching on Saarthi Classes.`);
+}
+
+export function getNoticeTemplate(x: NoticePayload): string {
+  const content = `
+    ${eyebrow(x.eyebrow)}
+    ${h1(e(x.heading))}
+    ${p(`Hi ${e(firstName(x.name))},`)}
+    ${x.lines.map((l) => p(e(l).replace(/\n/g, "<br>"))).join("")}
+    ${x.rows?.length ? details(x.rows.map(([k, v]) => [k, e(v)])) : ""}
+    ${x.button ? button(x.button.href, x.button.label) : ""}
+    ${signOff}`;
+  return renderBaseEmailLayout(`${e(x.heading)} | Saarthi Classes`, content, e(x.lines[0] ?? x.heading));
 }
 
 /* ------------------------------------------------------------------ */

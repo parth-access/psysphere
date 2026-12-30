@@ -76,16 +76,17 @@ export type PayDetails = {
   amountInr: number;
   /** True when the student went through approval first. */
   approved: boolean;
+  /** A current student paying for more time. */
+  renewal: boolean;
 };
 
 export function PayView({ token, d }: { token: string; d: PayDetails }) {
-  const steps = d.approved ? APPROVAL_STEPS : OPEN_STEPS;
-  return (
-    <Frame steps={steps} current={d.approved ? 2 : 1}>
+  const content = (
+    <>
       <header className="flex flex-col gap-3">
-        <Eyebrow>{d.approved ? "Approved" : "Last step"}</Eyebrow>
+        <Eyebrow>{d.renewal ? "Renewal" : d.approved ? "Approved" : "Last step"}</Eyebrow>
         <h1 className="font-serif text-[44px] leading-[1] sm:text-[56px]">
-          Confirm your seat, <em className="text-forest-800">{d.firstName}.</em>
+          {d.renewal ? "Renew your plan" : "Confirm your seat"}, <em className="text-forest-800">{d.firstName}.</em>
         </h1>
         {d.approved && <p className="text-lg text-ink-500">Dravina approved your request. Pay below to confirm your seat.</p>}
       </header>
@@ -109,13 +110,19 @@ export function PayView({ token, d }: { token: string; d: PayDetails }) {
             <p className="text-sm text-paper/65">To pay</p>
             <p className="font-sans text-[44px] font-semibold leading-none tracking-tight">{inr(d.amountInr)}</p>
           </div>
-          <PayButton token={token} label={`Pay ${inr(d.amountInr)}`} />
+          <PayButton token={token} label={`Pay ${inr(d.amountInr)}`} doneHref={d.renewal ? "/dashboard/my-payments?paid=1" : "/join/success"} />
         </div>
       </div>
       <p className="text-sm text-ink-500">
-        After you pay we create your student account and email you a link to set your password. See our{" "}
+        {d.renewal ? "The new plan starts when your current one ends." : "After you pay we create your student account and email you a link to set your password."} See our{" "}
         <Link href="/refund-policy" className="font-semibold text-forest-800 underline">refund policy</Link>.
       </p>
+    </>
+  );
+  if (d.renewal) return <div className="mx-auto flex max-w-3xl flex-col gap-10">{content}</div>;
+  return (
+    <Frame steps={d.approved ? APPROVAL_STEPS : OPEN_STEPS} current={d.approved ? 2 : 1}>
+      {content}
     </Frame>
   );
 }

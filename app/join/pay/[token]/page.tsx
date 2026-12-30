@@ -31,6 +31,7 @@ export default async function PayPage({ params }: { params: Promise<{ token: str
             amountInr: r.amountInr,
             // Admin approval sets approvedBy; open batches skip approval and leave it empty.
             approved: r.approvedBy !== null,
+            renewal: r.isRenewal,
           }}
         />
       )}

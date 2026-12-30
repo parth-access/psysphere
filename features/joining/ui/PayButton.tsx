@@ -15,7 +15,7 @@ declare global {
   }
 }
 
-export function PayButton({ token, label }: { token: string; label: string }) {
+export function PayButton({ token, label, doneHref }: { token: string; label: string; doneHref: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export function PayButton({ token, label }: { token: string; label: string }) {
       handler: async (response: RazorpayResponse) => {
         const done = await confirmPaymentAction(token, response);
         if (done.ok) {
-          router.replace("/join/success");
+          router.replace(doneHref);
         } else {
           setError(done.message);
           setBusy(false);

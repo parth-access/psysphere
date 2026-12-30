@@ -55,7 +55,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       ) : (
         [...byMonth.entries()].map(([month, items]) => (
           <DashboardCard key={month ?? "unknown"} title={q ? monthName(month) : `${monthName(month)} · ${inr(received.get(month) ?? 0)}`}>
-            <div className="-mx-6 overflow-x-auto">
+            <div className="relative -mx-6 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wider text-ink-500">

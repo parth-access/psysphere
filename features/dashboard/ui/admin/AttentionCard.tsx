@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, CalendarX, ChevronRight, CircleCheck, ClipboardCheck, Clock, Inbox, IndianRupee, UserPlus } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarX, ChevronRight, CircleCheck, ClipboardCheck, Clock, Inbox, IndianRupee, UserPlus } from "lucide-react";
 import type { AttentionItem } from "@/src/domains/admin/overview";
 
 const ICONS: Record<AttentionItem["id"], typeof Inbox> = {
@@ -7,6 +7,8 @@ const ICONS: Record<AttentionItem["id"], typeof Inbox> = {
   unpaid: IndianRupee,
   expired: Clock,
   provisioning: AlertTriangle,
+  feesLate: CalendarClock,
+  feesSoon: CalendarClock,
   messages: Inbox,
   grading: ClipboardCheck,
   attendance: CalendarX,

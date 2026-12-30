@@ -11,6 +11,7 @@ import { workshops, workshopRegistrations } from "@/db/schema/core/workshops";
 import { classSessions } from "@/db/schema/academic/classSessions";
 import { attendance } from "@/db/schema/academic/attendance";
 import { assignmentAttempts } from "@/db/schema/academic/assignmentAttempts";
+import { feesDue } from "../joining/renewals";
 import { evaluations } from "@/db/schema/academic/evaluations";
 
 const DAY = 86_400_000;
@@ -28,7 +29,7 @@ const monthLabel = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: "Asia/
 const PAID = ["paid", "enrolled"] as const;
 
 export type AttentionItem = {
-  id: "approve" | "unpaid" | "expired" | "provisioning" | "messages" | "grading" | "attendance";
+  id: "approve" | "unpaid" | "expired" | "provisioning" | "feesLate" | "feesSoon" | "messages" | "grading" | "attendance";
   count: number;
   label: string;
   detail?: string;
@@ -93,6 +94,8 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
   const weekAhead = new Date(now.getTime() + 7 * DAY);
   const monthAgo = new Date(now.getTime() - 30 * DAY);
   const teacher = alias(profiles, "teacher");
+  /** Requests to join, not current students renewing. */
+  const firstTime = eq(joinRequests.isRenewal, false);
 
   const [
     pending,
@@ -118,12 +121,13 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
     recentRequests,
     recentMessages,
     recentSignups,
+    due,
   ] = await Promise.all([
     db.select({ n: count() }).from(joinRequests).where(eq(joinRequests.status, "pending")),
     db.select({ at: joinRequests.createdAt }).from(joinRequests).where(eq(joinRequests.status, "pending")).orderBy(asc(joinRequests.createdAt)).limit(1),
-    db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "approved"), gte(joinRequests.payTokenExpiresAt, now))),
-    db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "approved"), gte(joinRequests.payTokenExpiresAt, now), lt(joinRequests.payTokenExpiresAt, in48h))),
-    db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "approved"), lt(joinRequests.payTokenExpiresAt, now))),
+    db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "approved"), firstTime, gte(joinRequests.payTokenExpiresAt, now))),
+    db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "approved"), firstTime, gte(joinRequests.payTokenExpiresAt, now), lt(joinRequests.payTokenExpiresAt, in48h))),
+    db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "approved"), firstTime, lt(joinRequests.payTokenExpiresAt, now))),
     db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "paid"), isNotNull(joinRequests.provisioningError))),
     db.select({ n: count() }).from(contactMessages).where(eq(contactMessages.isHandled, false)),
     db
@@ -143,9 +147,9 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
         )
       ),
     db.select({ n: count() }).from(profiles).where(and(eq(profiles.role, "student"), eq(profiles.isActive, true))),
-    db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "enrolled"), gte(joinRequests.enrolledAt, monthStart))),
+    db.select({ n: count() }).from(joinRequests).where(and(eq(joinRequests.status, "enrolled"), firstTime, gte(joinRequests.enrolledAt, monthStart))),
     db
-      .select({ paidAt: joinRequests.paidAt, amount: joinRequests.amountInr })
+      .select({ paidAt: joinRequests.paidAt, amount: sql<number>`${joinRequests.amountInr} - coalesce(${joinRequests.refundedInr}, 0)` })
       .from(joinRequests)
       .where(and(inArray(joinRequests.status, [...PAID]), gte(joinRequests.paidAt, sixMonthsStart))),
     db
@@ -188,12 +192,12 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
       .from(classSessions)
       .where(and(gte(classSessions.startsAt, now), lt(classSessions.startsAt, weekAhead), eq(classSessions.status, "scheduled"))),
     db.select({ n: count() }).from(workshopRegistrations).where(gte(workshopRegistrations.createdAt, monthAgo)),
-    db.select({ n: count() }).from(joinRequests).where(gte(joinRequests.createdAt, monthAgo)),
+    db.select({ n: count() }).from(joinRequests).where(and(firstTime, gte(joinRequests.createdAt, monthAgo))),
     db
       .select({ n: count() })
       .from(joinRequests)
-      .where(and(gte(joinRequests.createdAt, monthAgo), or(isNotNull(joinRequests.approvedAt), isNotNull(joinRequests.paidAt)))),
-    db.select({ n: count() }).from(joinRequests).where(and(gte(joinRequests.createdAt, monthAgo), isNotNull(joinRequests.paidAt))),
+      .where(and(firstTime, gte(joinRequests.createdAt, monthAgo), or(isNotNull(joinRequests.approvedAt), isNotNull(joinRequests.paidAt)))),
+    db.select({ n: count() }).from(joinRequests).where(and(firstTime, gte(joinRequests.createdAt, monthAgo), isNotNull(joinRequests.paidAt))),
     db
       .select({
         id: workshops.id,
@@ -203,12 +207,13 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
         registrations: sql<number>`(select count(*) from "workshop_registrations" where "workshop_registrations"."workshop_id" = "workshops"."id")`,
       })
       .from(workshops)
-      .where(gte(workshops.startsAt, now))
+      .where(and(gte(workshops.startsAt, now), isNull(workshops.cancelledAt)))
       .orderBy(asc(workshops.startsAt))
       .limit(1),
     db
-      .select({ id: joinRequests.id, name: joinRequests.studentName, status: joinRequests.status, amount: joinRequests.amountInr, at: joinRequests.updatedAt })
+      .select({ id: joinRequests.id, name: joinRequests.studentName, status: joinRequests.status, amount: joinRequests.amountInr, isRenewal: joinRequests.isRenewal, at: joinRequests.updatedAt })
       .from(joinRequests)
+      .where(or(firstTime, inArray(joinRequests.status, [...PAID])))
       .orderBy(desc(joinRequests.updatedAt))
       .limit(8),
     db.select({ id: contactMessages.id, name: contactMessages.name, topic: contactMessages.topic, at: contactMessages.createdAt }).from(contactMessages).orderBy(desc(contactMessages.createdAt)).limit(5),
@@ -218,6 +223,7 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
       .innerJoin(workshops, eq(workshops.id, workshopRegistrations.workshopId))
       .orderBy(desc(workshopRegistrations.createdAt))
       .limit(5),
+    feesDue(now),
   ]);
 
   /* Things that need the admin, most urgent first. Zero-count items are dropped. */
@@ -228,7 +234,7 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
       {
         id: "provisioning",
         count: n(provisioning),
-        label: `paid but ${n(provisioning) === 1 ? "their account wasn’t" : "accounts weren’t"} created`,
+        label: `paid but ${n(provisioning) === 1 ? "their account wasn’t" : "accounts weren’t"} set up`,
         detail: "Retry from the Paid tab",
         href: "/dashboard/join-requests?tab=paid",
         tone: "warning",
@@ -257,6 +263,8 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
         href: "/dashboard/join-requests?tab=approved",
         tone: "warning",
       },
+      { id: "feesLate", count: due.late.length, label: due.late.length === 1 ? "fee overdue" : "fees overdue", detail: "Remind them or record a payment", href: "/dashboard/fees-due", tone: "warning" },
+      { id: "feesSoon", count: due.soon.length, label: due.soon.length === 1 ? "fee due this week" : "fees due this week", href: "/dashboard/fees-due", tone: "action" },
       { id: "messages", count: n(unread), label: n(unread) === 1 ? "unread message" : "unread messages", href: "/dashboard/messages", tone: "action" },
       { id: "grading", count: n(ungraded), label: n(ungraded) === 1 ? "submission to mark" : "submissions to mark", href: "/dashboard/assignments", tone: "action" },
       {
@@ -295,7 +303,7 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
     ...recentRequests.map((r) => ({
       id: `r-${r.id}`,
       kind: (r.status === "paid" || r.status === "enrolled" ? "payment" : "request") as ActivityItem["kind"],
-      text: `${r.name} ${statusText[r.status] ?? r.status}${r.status === "paid" || r.status === "enrolled" ? ` · ${inr(r.amount)}` : ""}`,
+      text: `${r.name} ${r.isRenewal ? "renewed" : statusText[r.status] ?? r.status}${r.status === "paid" || r.status === "enrolled" ? ` · ${inr(r.amount)}` : ""}`,
       at: r.at,
       href: `/dashboard/join-requests?tab=${r.status === "cancelled" ? "declined" : r.status}`,
     })),

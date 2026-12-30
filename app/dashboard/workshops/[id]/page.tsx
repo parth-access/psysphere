@@ -5,10 +5,14 @@ import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
 import { getWorkshopWithRegistrations, formatWorkshopTime } from "@/src/domains/workshops/service";
-import { toggleAttendanceAction, togglePublishedAction, sendRemindersAction, sendJoinInvitesAction } from "../actions";
+import { cancelWorkshopAction, toggleAttendanceAction, togglePublishedAction, updateWorkshopAction, sendRemindersAction, sendJoinInvitesAction } from "../actions";
+import { WorkshopFields } from "@/features/dashboard/ui/WorkshopFields";
+import { ActionForm } from "@/features/shared/ui/ActionForm";
 import { PendingButton } from "@/features/shared/ui/PendingButton";
 
 export const dynamic = "force-dynamic";
+/** Emails to everyone registered take a while. */
+export const maxDuration = 300;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const btn = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold";
@@ -41,7 +45,9 @@ export default async function WorkshopAdminPage({
           <div>
             <h1 className="text-2xl font-serif text-ink-900">{w.title}</h1>
             <p className="text-sm text-ink-500">{formatWorkshopTime(w.startsAt, w.endsAt)}</p>
+            {w.cancelledAt && <p className="mt-2 inline-block rounded-full bg-rose-100 px-3 py-1 text-sm font-semibold text-rose-600">Cancelled {fmt(w.cancelledAt)}</p>}
           </div>
+          {!w.cancelledAt && (
           <div className="flex flex-wrap gap-2">
             {w.meetingUrl && (
               <a href={w.meetingUrl} target="_blank" rel="noreferrer" className={`${btn} bg-forest-800 text-paper hover:bg-forest-900`}>
@@ -59,6 +65,7 @@ export default async function WorkshopAdminPage({
               </PendingButton>
             </form>
           </div>
+          )}
         </div>
         {notice && <p role="status" className="rounded-xl bg-sage-100 px-4 py-3 text-sm font-medium text-sage-600">{notice}</p>}
       </div>
@@ -112,6 +119,8 @@ export default async function WorkshopAdminPage({
         </div>
 
         <div className="space-y-6">
+          {!w.cancelledAt && (
+            <>
           <DashboardCard title="Before the workshop">
             <form action={sendRemindersAction} className="space-y-3">
               <input type="hidden" name="id" value={w.id} />
@@ -137,6 +146,20 @@ export default async function WorkshopAdminPage({
               {w.joinInvitesSentAt && <p className="text-xs text-ink-500">Last sent {fmt(w.joinInvitesSentAt)}</p>}
             </form>
           </DashboardCard>
+          {w.endsAt > new Date() && (
+            <DashboardCard title="Change or cancel">
+              <ActionForm action={updateWorkshopAction} submit="Save changes">
+                <input type="hidden" name="id" value={w.id} />
+                <WorkshopFields w={w} />
+                <p className="text-[13px] text-ink-500">If the time changes, everyone registered gets an email.</p>
+              </ActionForm>
+              <ActionForm action={cancelWorkshopAction} submit="Cancel workshop" tone="danger" confirm={`Cancel “${w.title}”? It comes off the website and everyone registered gets an email. This can’t be undone.`} className="mt-4 space-y-2">
+                <input type="hidden" name="id" value={w.id} />
+              </ActionForm>
+            </DashboardCard>
+          )}
+            </>
+          )}
         </div>
       </div>
     </div>

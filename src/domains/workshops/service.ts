@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { workshops, workshopRegistrations } from "@/db/schema/core/workshops";
-import { and, asc, count, eq, gt, desc, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, gt, desc, isNull, type SQL } from "drizzle-orm";
 import { sendOneByOne } from "../email/bulk";
 import { emailService } from "../email/service";
 import { appUrl } from "../joining/tokens";
@@ -8,9 +8,11 @@ import type { ClassLevel } from "../joining/plans";
 import { UserError } from "@/server/errors";
 import {
   createCalendarEvent,
+  deleteCalendarEvent,
   findCalendarEventBySessionId,
   generateDeterministicUuid,
   getConnectedClient,
+  updateCalendarEvent,
 } from "@/server/integrations/google";
 
 export class WorkshopError extends UserError {}
@@ -34,7 +36,7 @@ async function publishedWorkshops(which: SQL) {
     .select({ workshop: workshops, registered: count(workshopRegistrations.id) })
     .from(workshops)
     .leftJoin(workshopRegistrations, eq(workshopRegistrations.workshopId, workshops.id))
-    .where(and(eq(workshops.isPublished, true), which))
+    .where(and(eq(workshops.isPublished, true), isNull(workshops.cancelledAt), which))
     .groupBy(workshops.id)
     .orderBy(asc(workshops.startsAt));
   return rows.map(({ workshop: w, registered }) => ({
@@ -132,37 +134,38 @@ export async function getWorkshopWithRegistrations(id: string) {
   return { workshop: w, registrations };
 }
 
-export interface CreateWorkshopInput {
+export interface WorkshopDetails {
   title: string;
   description: string | null;
   classLevel: ClassLevel | null;
   startsAt: Date;
   endsAt: Date;
   capacity: number | null;
-  createdBy: string;
 }
 
-export async function createWorkshop(input: CreateWorkshopInput) {
+const calendarDetails = (w: WorkshopDetails) => ({
+  title: `Free workshop: ${w.title}`,
+  batchName: "Saarthi Classes free workshop",
+  topicTitle: w.description || w.title,
+  startsAt: w.startsAt,
+  endsAt: w.endsAt,
+  teacherName: "Dravina Gupta",
+});
+
+export async function createWorkshop(input: WorkshopDetails & { createdBy: string }) {
   if (!(await getConnectedClient())) {
     throw new WorkshopError("Connect Google Calendar in Settings first, so the workshop gets a Meet link.");
   }
 
   // Stable id so a retry never creates a second Calendar event.
   const id = generateDeterministicUuid(`workshop:${input.title}:${input.startsAt.getTime()}`);
-  const [dupe] = await db.select({ id: workshops.id }).from(workshops).where(eq(workshops.id, id));
+  const [dupe] = await db.select({ id: workshops.id, cancelledAt: workshops.cancelledAt }).from(workshops).where(eq(workshops.id, id));
+  if (dupe?.cancelledAt) throw new WorkshopError("You cancelled a workshop with this title and time. Change the title or time a little.");
   if (dupe) return { id };
 
   const event =
     (await findCalendarEventBySessionId(id)) ??
-    (await createCalendarEvent({
-      sessionId: id,
-      title: `Free workshop: ${input.title}`,
-      batchName: "Saarthi Classes free workshop",
-      topicTitle: input.description || input.title,
-      startsAt: input.startsAt,
-      endsAt: input.endsAt,
-      teacherName: "Dravina Gupta",
-    }));
+    (await createCalendarEvent({ sessionId: id, ...calendarDetails(input) }));
 
   await db.insert(workshops).values({
     id,
@@ -177,6 +180,72 @@ export async function createWorkshop(input: CreateWorkshopInput) {
     createdBy: input.createdBy,
   });
   return { id };
+}
+
+async function upcomingWorkshop(id: string) {
+  const [w] = await db.select().from(workshops).where(eq(workshops.id, id));
+  if (!w) throw new WorkshopError("Workshop not found.");
+  if (w.cancelledAt) throw new WorkshopError("This workshop is cancelled.");
+  if (w.endsAt < new Date()) throw new WorkshopError("This workshop is over.");
+  return w;
+}
+
+/** Changes a workshop. Returns the old time if it moved, so the people who registered can be told. */
+export async function updateWorkshop(id: string, d: WorkshopDetails) {
+  const w = await upcomingWorkshop(id);
+  const moved = d.startsAt.getTime() !== w.startsAt.getTime() || d.endsAt.getTime() !== w.endsAt.getTime();
+  if (moved && w.startsAt < new Date()) throw new WorkshopError("This workshop has started, so its time can't be changed.");
+  if (moved && d.startsAt < new Date()) throw new WorkshopError("Choose a time that hasn't passed.");
+  if (w.googleEventId) {
+    try {
+      await updateCalendarEvent(w.googleEventId, calendarDetails(d));
+    } catch (err) {
+      console.error("[workshops] calendar update failed:", err instanceof Error ? err.message : err);
+      throw new WorkshopError("Google Calendar didn't accept the change, so nothing was changed. Try again in a minute.");
+    }
+  }
+  await db.update(workshops).set({ ...d, updatedAt: new Date() }).where(eq(workshops.id, id));
+  return { movedFrom: moved ? formatWorkshopTime(w.startsAt, w.endsAt) : null };
+}
+
+/** Cancels a workshop and takes it off the website. False if its Calendar event couldn't be removed. */
+export async function cancelWorkshop(id: string) {
+  const w = await upcomingWorkshop(id);
+  await db.update(workshops).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(workshops.id, id));
+  return w.googleEventId ? deleteCalendarEvent(w.googleEventId).then(() => true, () => false) : true;
+}
+
+/** Emails everyone who registered that the workshop moved (`movedFrom` is the old time) or was cancelled. */
+export async function tellRegistered(id: string, movedFrom: string | null) {
+  const data = await getWorkshopWithRegistrations(id);
+  if (!data) return;
+  const { workshop: w, registrations } = data;
+  const time = formatWorkshopTime(w.startsAt, w.endsAt);
+  await sendOneByOne(registrations, (r) =>
+    emailService.sendNotice(
+      r.email,
+      `${movedFrom ? "New time" : "Cancelled"}: ${w.title}`,
+      movedFrom
+        ? {
+            eyebrow: "Free workshop",
+            heading: "The workshop has a new time",
+            name: r.studentName,
+            lines: ["Your seat is safe, and the Meet link is the same."],
+            rows: [["Workshop", w.title], ["Was", movedFrom], ["Now", time]],
+            button: w.meetingUrl ? { href: w.meetingUrl, label: "Open the Meet link" } : undefined,
+          }
+        : {
+            eyebrow: "Free workshop",
+            heading: "This workshop is cancelled",
+            name: r.studentName,
+            lines: [`We're sorry: “${w.title}” on ${time} won't take place.`],
+            button: { href: appUrl("/workshops"), label: "See other workshops" },
+          },
+      movedFrom ? "workshop_moved" : "workshop_cancelled",
+      "workshop_registration",
+      r.id
+    )
+  );
 }
 
 export async function setWorkshopPublished(id: string, isPublished: boolean) {

@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { PageHeader } from "@/features/dashboard/ui/PageHeader";
 import { DashboardCard } from "@/features/dashboard/ui/DashboardCard";
-import { CreateWorkshopForm } from "@/features/dashboard/ui/CreateWorkshopForm";
+import { WorkshopFields } from "@/features/dashboard/ui/WorkshopFields";
+import { ActionForm } from "@/features/shared/ui/ActionForm";
+import { createWorkshopAction } from "./actions";
 import { enforcePageRole } from "@/server/authorization/requireRole";
 import { ROLES } from "@/server/authorization/roles";
 import { listAllWorkshops, formatWorkshopTime } from "@/src/domains/workshops/service";
@@ -34,8 +36,8 @@ export default async function WorkshopsAdminPage() {
                         </div>
                         <div className="flex items-center gap-3 text-sm">
                           <span className="text-ink-500">{registrations}{w.capacity ? ` / ${w.capacity}` : ""} registered</span>
-                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${past ? "bg-paper-deep text-ink-500" : w.isPublished ? "bg-sage-100 text-sage-600" : "bg-marigold-100 text-gold-700"}`}>
-                            {past ? "Done" : w.isPublished ? "Live" : "Hidden"}
+                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${w.cancelledAt ? "bg-rose-100 text-rose-600" : past ? "bg-paper-deep text-ink-500" : w.isPublished ? "bg-sage-100 text-sage-600" : "bg-marigold-100 text-gold-700"}`}>
+                            {w.cancelledAt ? "Cancelled" : past ? "Done" : w.isPublished ? "Live" : "Hidden"}
                           </span>
                         </div>
                       </Link>
@@ -47,7 +49,10 @@ export default async function WorkshopsAdminPage() {
           </DashboardCard>
         </div>
         <DashboardCard title="New workshop">
-          <CreateWorkshopForm />
+          <ActionForm action={createWorkshopAction} submit="Create workshop" buttonClassName="w-full min-h-11">
+            <WorkshopFields />
+            <p className="text-[13px] text-ink-500">A Google Meet link is created automatically and the workshop appears on the website.</p>
+          </ActionForm>
         </DashboardCard>
       </div>
     </div>

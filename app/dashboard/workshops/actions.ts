@@ -2,63 +2,86 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/server/authorization/requireRole";
+import { fields, formResult, type FormState } from "@/server/formResult";
 import {
+  cancelWorkshop,
   createWorkshop,
   sendJoinInvites,
   sendWorkshopReminders,
   setAttendance,
   setWorkshopPublished,
+  tellRegistered,
+  updateWorkshop,
   WorkshopError,
 } from "@/src/domains/workshops/service";
 
-const createSchema = z.object({
-  title: z.string().trim().min(3, "Title is too short").max(120),
-  description: z.string().trim().max(2000).optional().transform((v) => v || null),
-  classLevel: z.enum(["class_11", "class_12", "both"]),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
-  time: z.string().regex(/^\d{2}:\d{2}$/, "Pick a time"),
-  durationMin: z.coerce.number().int().min(15).max(240),
-  capacity: z.coerce.number().int().positive().nullable(),
-});
+const idSchema = z.guid();
 
-export type CreateWorkshopState = { error?: string };
-
-export async function createWorkshopAction(_prev: CreateWorkshopState, formData: FormData): Promise<CreateWorkshopState> {
-  const admin = await requireRole(["admin"]);
-  const parsed = createSchema.safeParse({
-    ...Object.fromEntries(formData),
-    capacity: formData.get("capacity") ? formData.get("capacity") : null,
+const workshopSchema = z
+  .object({
+    title: z.string().min(3, "Title is too short").max(120, "Keep the title under 120 letters"),
+    description: z.string().max(2000, "Keep the description under 2,000 letters").transform((v) => v || null),
+    classLevel: z.enum(["class_11", "class_12", "both"]).transform((v) => (v === "both" ? null : v)),
+    date: z.iso.date("Pick a date"),
+    time: z.string().regex(/^\d{2}:\d{2}$/, "Pick a time"),
+    durationMin: z.coerce.number("Enter the length in minutes").int().min(15, "At least 15 minutes").max(240, "At most 240 minutes"),
+    capacity: z.string().transform((v) => (v ? Number(v) : null)).pipe(z.number("Enter the seats as a number").int("Enter whole seats").positive("There must be at least one seat").nullable()),
+  })
+  .transform(({ date, time, durationMin, ...rest }) => {
+    const startsAt = new Date(`${date}T${time}:00+05:30`);
+    return { ...rest, startsAt, endsAt: new Date(startsAt.getTime() + durationMin * 60_000) };
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Please check the form." };
-  const v = parsed.data;
 
-  const startsAt = new Date(`${v.date}T${v.time}:00+05:30`);
-  if (startsAt < new Date()) return { error: "The workshop must be in the future." };
-  const endsAt = new Date(startsAt.getTime() + v.durationMin * 60_000);
-
-  let id: string;
-  try {
-    ({ id } = await createWorkshop({
-      title: v.title,
-      description: v.description,
-      classLevel: v.classLevel === "both" ? null : v.classLevel,
-      startsAt,
-      endsAt,
-      capacity: v.capacity,
-      createdBy: admin.id,
-    }));
-  } catch (err) {
-    console.error("[create workshop]", err);
-    return { error: err instanceof WorkshopError ? err.message : "Couldn't create the workshop. Check the Google Calendar connection." };
-  }
-  revalidatePath("/dashboard/workshops");
-  revalidatePath("/workshops");
-  redirect(`/dashboard/workshops/${id}`);
+function refresh() {
+  revalidatePath("/dashboard", "layout");
+  revalidatePath("/workshops", "layout");
+  revalidatePath("/");
 }
 
-const idSchema = z.guid();
+export async function createWorkshopAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return formResult(async () => {
+    const admin = await requireRole(["admin"]);
+    const v = workshopSchema.parse(fields(fd));
+    if (v.startsAt < new Date()) throw new WorkshopError("The workshop must be in the future.");
+    let id: string;
+    try {
+      ({ id } = await createWorkshop({ ...v, createdBy: admin.id }));
+    } catch (err) {
+      if (err instanceof WorkshopError) throw err;
+      console.error("[create workshop]", err);
+      throw new WorkshopError("Couldn't create the workshop. Check the Google Calendar connection.");
+    }
+    refresh();
+    redirect(`/dashboard/workshops/${id}`);
+  });
+}
+
+export async function updateWorkshopAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return formResult(async () => {
+    await requireRole(["admin"]);
+    const id = idSchema.parse(fd.get("id"));
+    const { movedFrom } = await updateWorkshop(id, workshopSchema.parse(fields(fd)));
+    // Emails go one at a time, so they carry on after the page has answered.
+    if (movedFrom) after(() => tellRegistered(id, movedFrom));
+    refresh();
+    return movedFrom ? "Saved. Everyone registered is being emailed the new time." : "Saved.";
+  });
+}
+
+export async function cancelWorkshopAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return formResult(async () => {
+    await requireRole(["admin"]);
+    const id = idSchema.parse(fd.get("id"));
+    const cleared = await cancelWorkshop(id);
+    after(() => tellRegistered(id, null));
+    if (!cleared) return "Cancelled, but it's still in Google Calendar. Delete it there.";
+    refresh();
+    return "Cancelled.";
+  });
+}
 
 export async function togglePublishedAction(formData: FormData) {
   await requireRole(["admin"]);

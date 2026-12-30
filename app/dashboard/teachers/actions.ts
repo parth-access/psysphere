@@ -1,150 +1,75 @@
 "use server";
-import crypto from "crypto";
 
+import crypto from "crypto";
+import { revalidatePath } from "next/cache";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "@/db";
 import { profiles } from "@/db/schema/core/profiles";
-import { revalidatePath } from "next/cache";
-import { createAdminClient } from "@/src/domains/auth/server";
-import { passwordLink } from "@/src/domains/auth/links";
-import { emailService } from "@/src/domains/email/service";
 import { requireRole } from "@/server/authorization/requireRole";
-import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { UserError } from "@/server/errors";
+import { fields, formResult, type FormState } from "@/server/formResult";
+import { passwordLink } from "@/src/domains/auth/links";
+import { createAdminClient } from "@/src/domains/auth/server";
+import { emailService } from "@/src/domains/email/service";
 
-const createTeacherSchema = z.object({
-  fullName: z.string().min(1, "Teacher Full Name is required").max(100, "Full Name too long"),
-  email: z.string().email("Invalid email format"),
+const teacherSchema = z.object({
+  fullName: z.string().min(2, "Enter the teacher's name").max(100, "That name is too long"),
+  email: z.string().toLowerCase().pipe(z.email("Enter a valid email address")),
 });
 
-export async function createTeacherAction(formData: FormData) {
-  // Ensure only authorized admins can create teacher profiles
-  await requireRole(["admin"]);
+/** Emails a link to set a password. True if it went out. */
+async function sendInvite(t: { id: string; fullName: string; email: string }) {
+  const passwordSetupUrl = await passwordLink(t.email, "recovery");
+  if (!passwordSetupUrl) return false;
+  const sent = await emailService.sendTeacherActivation(t.email, { teacherName: t.fullName, email: t.email, passwordSetupUrl }, t.id);
+  if (!sent.success) console.error("[teachers] invite email failed:", sent.error);
+  return sent.success;
+}
 
-  const rawFullName = formData.get("fullName") as string;
-  const rawEmail = formData.get("email") as string;
+export async function createTeacherAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return formResult(async () => {
+    await requireRole(["admin"]);
+    const { fullName, email } = teacherSchema.parse(fields(fd));
+    const taken = `${email} already has an account here.`;
+    const [existing] = await db.select({ id: profiles.id }).from(profiles).where(eq(profiles.email, email));
+    if (existing) throw new UserError(taken);
 
-  const validated = createTeacherSchema.parse({
-    fullName: rawFullName,
-    email: rawEmail,
-  });
-
-  const email = validated.email.toLowerCase();
-
-  // 1. Detect duplicate emails in local database first
-  const [existingDbProfile] = await db.select().from(profiles).where(eq(profiles.email, email));
-  if (existingDbProfile) {
-    throw new Error(`A faculty or user profile with email '${email}' already exists in the database.`);
-  }
-
-  // 2. Setup Supabase Admin and check for duplicate in Auth identity source of truth
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceKey) {
-    throw new Error("Supabase is unconfigured. Cannot securely create teacher accounts.");
-  }
-
-  const supabaseAdmin = createAdminClient();
-
-  let existingAuthUser = false;
-  try {
-    const { data: listData, error: listError } = await supabaseAdmin.auth.admin.listUsers();
-    if (listError) {
-      console.warn(`[createTeacherAction] Auth lookup warning: ${listError.message}`);
-    } else {
-      const found = listData?.users?.find(
-        (u) => u.email?.toLowerCase() === email
-      );
-      if (found) {
-        existingAuthUser = true;
-      }
-    }
-  } catch (lookupErr: unknown) {
-    const msg = lookupErr instanceof Error ? lookupErr.message : String(lookupErr);
-    console.warn(`[createTeacherAction] Auth lookup warning: ${msg}`);
-  }
-
-  if (existingAuthUser) {
-    throw new Error(`An authentication account with email '${email}' already exists in Supabase Auth.`);
-  }
-
-  // 3. Create the User in Supabase Auth using the Admin client
-  let supabaseUserId = "";
-  const securePassword = crypto.randomUUID();
-
-  try {
-    const { data: userData, error: userError } = await supabaseAdmin.auth.admin.createUser({
-      email: email,
-      email_confirm: true,
-      password: securePassword,
-      user_metadata: { role: "teacher", full_name: validated.fullName }
-    });
-
-    if (userError) {
-      console.error("Supabase Admin user creation failed:", userError);
-      throw new Error(`Supabase Auth creation failed: ${userError.message}`);
-    }
-
-    if (!userData?.user) {
-      throw new Error("Supabase Auth returned an empty user object.");
-    }
-
-    supabaseUserId = userData.user.id;
-    console.log(`Successfully created Supabase Auth user for teacher: ${supabaseUserId}`);
-  } catch (error: any) {
-    console.error("Teacher authentication setup exception:", error);
-    throw new Error(error.message || "Failed to provision authentication account for teacher.");
-  }
-
-  // 4. Insert Teacher Profile into our local DB with transaction safety
-  try {
-    await db.insert(profiles).values({
-      id: supabaseUserId,
-      fullName: validated.fullName,
-      email: email,
-      role: "teacher",
-      isActive: true,
-      createdAt: new Date(),
-      updatedAt: new Date()
-    });
-  } catch (dbError: any) {
-    console.error("Failed to insert teacher profile into local PostgreSQL:", dbError);
-    // Rollback: Delete created user from Supabase if DB insert fails to keep them in sync
-    try {
-      await supabaseAdmin.auth.admin.deleteUser(supabaseUserId);
-      console.log(`Cleaned up Supabase Auth user ${supabaseUserId} after local DB insertion failure.`);
-    } catch (cleanupError) {
-      console.error("Failed to clean up Supabase user after DB failure:", cleanupError);
-    }
-    throw new Error(`Database persistence failed: ${dbError.message || dbError}`);
-  }
-
-  // 5. Password setup link on our own domain
-  const passwordSetupUrl = await passwordLink(email, "recovery");
-  if (!passwordSetupUrl) {
-    throw new Error("Failed to generate secure password setup link.");
-  }
-
-  // 6. Send Invite Email via Resend - do not rollback if email fails, return success with warning!
-  let emailSent = false;
-  let emailErrorMsg = "";
-  try {
-    const emailResult = await emailService.sendTeacherActivation(email, {
-      teacherName: validated.fullName,
+    const auth = createAdminClient().auth.admin;
+    const { data, error } = await auth.createUser({
       email,
-      passwordSetupUrl
-    }, supabaseUserId);
-    if (emailResult.success) {
-      emailSent = true;
-      console.log(`Successfully dispatched teacher invitation email to ${email}`);
-    } else {
-      emailErrorMsg = emailResult.error || "Unknown email error";
-      console.error(`Failed to send teacher activation email: ${emailErrorMsg}`);
+      email_confirm: true,
+      password: crypto.randomUUID(),
+      user_metadata: { role: "teacher", full_name: fullName },
+    });
+    if (error || !data.user) {
+      console.error("[teachers] account not created:", error?.message);
+      throw new UserError(/already|exists|registered/i.test(error?.message ?? "") ? taken : "The account couldn't be made. Please try again.");
     }
-  } catch (emailError: any) {
-    emailErrorMsg = emailError?.message || String(emailError);
-    console.error("Failed to send teacher activation email:", emailError);
-  }
 
-  revalidatePath("/dashboard/teachers");
-  revalidatePath("/dashboard");
+    const id = data.user.id;
+    try {
+      await db.insert(profiles).values({ id, fullName, email, role: "teacher", isActive: true });
+    } catch (err) {
+      // Without a profile the login is useless, and would block trying again.
+      await auth.deleteUser(id).catch((e) => console.error("[teachers] login left behind:", id, e));
+      throw err;
+    }
+
+    const sent = await sendInvite({ id, fullName, email });
+    revalidatePath("/dashboard", "layout");
+    if (!sent) throw new UserError(`${fullName} is added, but the invite email didn't go. Press “Resend invite” next to their name.`);
+    return `${fullName} is added. We've emailed them a link to set their password.`;
+  });
+}
+
+export async function resendInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return formResult(async () => {
+    await requireRole(["admin"]);
+    const id = z.guid().parse(fd.get("profileId"));
+    const [t] = await db.select().from(profiles).where(and(eq(profiles.id, id), eq(profiles.role, "teacher")));
+    if (!t?.isActive) throw new UserError("Switch this teacher's account on first.");
+    if (!(await sendInvite(t))) throw new UserError("The email didn't go. Please try again in a minute.");
+    return `Sent to ${t.email}.`;
+  });
 }

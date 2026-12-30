@@ -137,7 +137,7 @@ export default async function MyClassesPage() {
                   <div className="flex flex-wrap items-center gap-3">
                     <QuizChip quiz={quizzes.get(s.id)} />
                     <RecordingLink sessionId={s.id} recording={recordings.get(s.id)} />
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${a ? a[1] : "bg-paper-deep text-ink-500"}`}>{a ? a[0] : "Not marked"}</span>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${a ? a[1] : "bg-paper-deep text-ink-500"}`}>{a ? a[0] : s.status === "cancelled" ? "Not held" : "Not marked"}</span>
                   </div>
                 </li>
               );

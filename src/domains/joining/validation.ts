@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TRACKS } from "./plans";
 
-const phone = z
+export const phone = z
   .string()
   .trim()
   .transform((v) => v.replace(/[\s-]/g, ""))
@@ -22,8 +22,26 @@ export const workshopRegistrationSchema = personSchema.extend({
   workshopId: z.guid(),
 });
 
+const parentEmail = z.string().trim().toLowerCase().email("Enter a valid parent email").optional().or(z.literal("")).transform((v) => v || null);
+
+/** A student the admin adds by hand. The class comes from the batch. */
+export const newStudentSchema = personSchema.omit({ classLevel: true }).extend({
+  parentEmail,
+  batchId: z.guid("Choose a batch"),
+});
+
+/** A student's details as the admin edits them. A parent's details can be missing. */
+export const studentDetailsSchema = z.object({
+  fullName: name,
+  phone: phone.or(z.literal("")).transform((v) => v || null),
+  guardianName: z.string().trim().max(100).transform((v) => v || null),
+  guardianPhone: phone.or(z.literal("")).transform((v) => v || null),
+  guardianEmail: parentEmail,
+  notes: z.string().trim().max(5000, "Keep notes under 5,000 letters").transform((v) => v || null),
+});
+
 export const joinRequestSchema = personSchema.extend({
-  parentEmail: z.string().trim().toLowerCase().email("Enter a valid parent email").optional().or(z.literal("")).transform((v) => v || null),
+  parentEmail,
   track: z.enum(TRACKS, { message: "Choose a course" }),
   planId: z.string().min(1, "Choose a plan"),
   batchId: z.string().uuid("Choose a batch"),

@@ -6,7 +6,8 @@ import { joinRequests } from "@/db/schema/core/joinRequests";
 import { and, eq, gt, inArray, or, sql, count } from "drizzle-orm";
 import { emailService } from "../email/service";
 import { provisionStudent } from "../onboarding/service";
-import { findPlan, type ClassLevel, type Track } from "./plans";
+import { addMonths, findPlan, paymentLabel, planMonths, type ClassLevel, type Track } from "./plans";
+import { formatDay, istDateInput } from "@/lib/ids";
 import { holdsSeat } from "./seats";
 import { newPayToken, hashToken, appUrl } from "./tokens";
 import { UserError } from "@/server/errors";
@@ -48,6 +49,7 @@ async function seatsTaken(batchIds: string[]): Promise<Map<string, number>> {
       .where(
         and(
           inArray(joinRequests.batchId, batchIds),
+          eq(joinRequests.isRenewal, false), // they already have their seat
           or(
             eq(joinRequests.status, "paid"),
             and(eq(joinRequests.status, "approved"), gt(joinRequests.payTokenExpiresAt, new Date()))
@@ -104,7 +106,7 @@ async function getJoinableBatch(batchId: string) {
   return batch;
 }
 
-async function assertSeatAvailable(batch: { id: string; capacity: number | null }) {
+export async function assertSeatAvailable(batch: { id: string; capacity: number | null }) {
   if (batch.capacity != null && (await seatsTaken([batch.id])).get(batch.id)! >= batch.capacity) {
     throw new JoinError("Sorry, this batch is full.");
   }
@@ -149,7 +151,7 @@ export async function createJoinRequest(input: CreateJoinRequestInput): Promise<
     .innerJoin(profiles, eq(profiles.id, enrollments.studentProfileId))
     .where(and(eq(profiles.email, email), eq(enrollments.batchId, batch.id), eq(enrollments.status, "active")))
     .limit(1);
-  if (already) throw new JoinError("You're already enrolled in this batch. Sign in to see your dashboard.");
+  if (already) throw new JoinError("You're already in this batch. To pay for more time, log in and open Fees & payments.");
 
   // Reuse an open request for the same batch instead of creating duplicates.
   const [existing] = await db
@@ -159,6 +161,7 @@ export async function createJoinRequest(input: CreateJoinRequestInput): Promise<
       and(
         eq(joinRequests.email, email),
         eq(joinRequests.batchId, batch.id),
+        eq(joinRequests.isRenewal, false),
         inArray(joinRequests.status, ["pending", "approved"])
       )
     )
@@ -293,6 +296,29 @@ export async function declineJoinRequest(id: string, reason: string | null) {
   );
 }
 
+/** Puts a declined request back in the "To approve" list. The student isn't emailed until it's approved. */
+export async function reopenJoinRequest(id: string) {
+  const [req] = await db.select().from(joinRequests).where(eq(joinRequests.id, id));
+  if (req?.status !== "declined") throw new JoinError("Only declined requests can be reopened.");
+  const [newer] = await db
+    .select({ id: joinRequests.id })
+    .from(joinRequests)
+    .where(
+      and(
+        eq(joinRequests.email, req.email),
+        eq(joinRequests.batchId, req.batchId),
+        eq(joinRequests.isRenewal, false),
+        inArray(joinRequests.status, ["pending", "approved", "paid"])
+      )
+    )
+    .limit(1);
+  if (newer) throw new JoinError("This student already has a newer request for the same batch.");
+  await db
+    .update(joinRequests)
+    .set({ status: "pending", declineReason: null, payTokenExpiresAt: null, razorpayOrderId: null, approvedAt: null, approvedBy: null, updatedAt: new Date() })
+    .where(and(eq(joinRequests.id, id), eq(joinRequests.status, "declined")));
+}
+
 /* ------------------------------------------------------------------ */
 /* Payment                                                             */
 /* ------------------------------------------------------------------ */
@@ -374,7 +400,7 @@ export async function finalizePaidOrder(orderId: string, paymentId: string) {
 
   if (!claimed) {
     const [current] = await db
-      .select({ id: joinRequests.id, status: joinRequests.status })
+      .select({ id: joinRequests.id, status: joinRequests.status, paymentId: joinRequests.razorpayPaymentId, name: joinRequests.studentName })
       .from(joinRequests)
       .where(eq(joinRequests.razorpayOrderId, orderId));
     if (!current) {
@@ -393,8 +419,16 @@ export async function finalizePaidOrder(orderId: string, paymentId: string) {
         "Paid for a request that isn't open",
         [
           `Razorpay payment ${paymentId} came in for join request ${current.id}, which is "${current.status}".`,
-          "Either refund it in the Razorpay dashboard, or approve the request and enrol the student by hand.",
+          "Either refund it in the Razorpay dashboard, or open the request in the Declined tab and press “Add as paid” to enrol the student.",
         ],
+        current.id
+      );
+    } else if (current.paymentId !== paymentId) {
+      // The admin had already recorded a direct payment when this one came in.
+      console.error(`[joining] Payment ${paymentId} captured for request ${current.id}, which was already paid.`);
+      await alertPaymentProblem(
+        `${current.name} may have paid twice`,
+        [`Razorpay payment ${paymentId} came in for join request ${current.id}, which was already marked as paid.`, "If it's a second payment, refund it in the Razorpay dashboard."],
         current.id
       );
     }
@@ -405,63 +439,112 @@ export async function finalizePaidOrder(orderId: string, paymentId: string) {
   return { requestId: claimed.id, status: "enrolled" as const };
 }
 
-/** Creates the account for a paid request. Admins can retry this if it failed. */
-export async function enrollPaidRequest(id: string) {
+/**
+ * Creates the account for a paid request and gives the student the time they paid for. A renewal only adds the time.
+ * Admins can retry this if it failed. The time is added once, however often this runs.
+ */
+export async function enrollPaidRequest(id: string): Promise<{ enrolled: boolean; emailSent: boolean }> {
   const [req] = await db
     .select({ request: joinRequests, batchName: batches.name })
     .from(joinRequests)
     .innerJoin(batches, eq(batches.id, joinRequests.batchId))
     .where(eq(joinRequests.id, id));
-  if (!req || req.request.status !== "paid") return;
+  if (!req || req.request.status !== "paid") return { enrolled: req?.request.status === "enrolled", emailSent: false };
   const r = req.request;
 
   try {
-    const result = await provisionStudent({
-      studentName: r.studentName,
-      email: r.email,
-      phone: r.phone,
-      parentName: r.parentName,
-      parentPhone: r.parentPhone,
-      parentEmail: r.parentEmail,
-      batchId: r.batchId,
+    const account =
+      r.isRenewal && r.studentProfileId
+        ? null
+        : await provisionStudent({
+            studentName: r.studentName,
+            email: r.email,
+            phone: r.phone,
+            parentName: r.parentName,
+            parentPhone: r.parentPhone,
+            parentEmail: r.parentEmail,
+            batchId: r.batchId,
+          });
+    const studentProfileId = account?.userId ?? r.studentProfileId!;
+
+    const paidUntil = await db.transaction(async (tx) => {
+      const [claimed] = await tx
+        .update(joinRequests)
+        .set({ status: "enrolled", enrolledAt: new Date(), studentProfileId, provisioningError: null, updatedAt: new Date() })
+        .where(and(eq(joinRequests.id, id), eq(joinRequests.status, "paid")))
+        .returning({ id: joinRequests.id });
+      if (!claimed) return null;
+
+      const [e] = await tx
+        .select()
+        .from(enrollments)
+        .where(and(eq(enrollments.studentProfileId, studentProfileId), eq(enrollments.batchId, r.batchId)))
+        .for("update");
+      if (!e) throw new Error("The student isn't in the batch any more.");
+      // Time runs on from the last due date, so paying early loses nothing and paying late isn't free time.
+      const from = e.status === "active" && e.paidUntil ? e.paidUntil : istDateInput(r.paidAt ?? new Date());
+      const until = addMonths(from, planMonths(r.planId));
+      await tx
+        .update(enrollments)
+        .set({
+          paidUntil: until,
+          feeRemindedAt: null,
+          ...(e.status === "active" ? {} : { status: "active" as const, enrolledAt: new Date(), leftAt: null }),
+          updatedAt: new Date(),
+        })
+        .where(eq(enrollments.id, e.id));
+      return until;
     });
+    if (!paidUntil) return { enrolled: true, emailSent: false };
 
-    await db
-      .update(joinRequests)
-      .set({
-        status: "enrolled",
-        enrolledAt: new Date(),
-        studentProfileId: result.userId,
-        provisioningError: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(joinRequests.id, id));
-
-    await emailService.sendEnrollmentConfirmed(
-      r.email,
-      {
-        studentName: r.studentName,
-        studentId: result.studentId,
-        email: r.email,
-        batchName: req.batchName,
-        planName: r.planName,
-        amountInr: r.amountInr,
-        paymentId: r.razorpayPaymentId ?? "",
-        passwordSetupUrl: result.passwordSetupUrl,
-      },
-      id
-    );
+    const sent = account
+      ? await emailService.sendEnrollmentConfirmed(
+          r.email,
+          {
+            studentName: r.studentName,
+            studentId: account.studentId,
+            email: r.email,
+            batchName: req.batchName,
+            planName: r.planName,
+            amountInr: r.amountInr,
+            paymentId: paymentLabel(r),
+            passwordSetupUrl: account.passwordSetupUrl,
+          },
+          id
+        )
+      : await emailService.sendNotice(
+          r.email,
+          "Your plan is renewed",
+          {
+            eyebrow: "Payment received",
+            heading: "Your plan is renewed",
+            name: r.studentName,
+            lines: ["Thank you, we've received your payment."],
+            rows: [
+              ["Batch", req.batchName],
+              ["Plan", `${r.planName} · ₹${r.amountInr.toLocaleString("en-IN")}`],
+              ["Payment", paymentLabel(r)],
+              ["Next fee due", formatDay(paidUntil)],
+            ],
+            button: { href: appUrl("/dashboard/my-payments"), label: "See my payments" },
+          },
+          "renewal_confirmed",
+          "join_request",
+          id
+        );
+    return { enrolled: true, emailSent: sent.success };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[joining] Provisioning failed for request ${id}:`, message);
     await db
       .update(joinRequests)
       .set({ provisioningError: message, updatedAt: new Date() })
-      .where(eq(joinRequests.id, id));
+      .where(and(eq(joinRequests.id, id), eq(joinRequests.status, "paid")));
     await alertPaymentProblem(
-      `${r.studentName} paid, but their account wasn't created`,
-      [`Payment ${r.razorpayPaymentId ?? "(unknown)"} for ${r.email}.`, `Error: ${message}`, "Retry the enrolment from the join request."],
+      `${r.studentName} paid, but ${r.isRenewal ? "their plan wasn't renewed" : "their account wasn't created"}`,
+      [`Payment ${paymentLabel(r) || "(unknown)"} for ${r.email}.`, `Error: ${message}`, "Retry from the Paid tab in Join requests."],
       id
     );
+    return { enrolled: false, emailSent: false };
   }
 }

@@ -13,6 +13,7 @@ const AUTH_URL = "http://auth.test";
 
 let database: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
 let joining: typeof import("./service");
+let renewals: typeof import("./renewals");
 let webhook: typeof import("@/app/api/razorpay/webhook/route");
 let payActions: typeof import("@/app/join/pay/[token]/actions");
 
@@ -62,6 +63,7 @@ before(async () => {
   globalThis.fetch = standInFetch;
   // Loaded only now, because the database connection is made from DATABASE_URL on first import.
   joining = await import("./service");
+  renewals = await import("./renewals");
   webhook = await import("@/app/api/razorpay/webhook/route");
   payActions = await import("@/app/join/pay/[token]/actions");
   const { emailService } = await import("../email/service");
@@ -224,4 +226,89 @@ flow("CUET-UG only charges its own fee, and only for Class 12", async () => {
   assert.equal(orders[0].amount, 40000 * 100);
   assert.equal((await requestFor("cuet@example.com")).plan_name, "Class 12 · CUET-UG only · Yearly");
   await assert.rejects(joining.createJoinRequest({ ...input, classLevel: "class_11" }), /valid plan/);
+});
+
+async function addAdmin() {
+  const id = randomUUID();
+  await database!.sql`insert into auth.users (id, email) values (${id}, 'admin@example.com')`;
+  await database!.sql`insert into profiles (id, role, full_name, email) values (${id}, 'admin', 'Admin', 'admin@example.com')`;
+  return id;
+}
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const place = async () => (await database!.sql`select id, student_profile_id, status, paid_until::text from enrollments`)[0];
+
+flow("a student can renew a full batch online, and the time is added once to the end of the last plan", async () => {
+  const { addMonths } = await import("./plans");
+  const batchId = await addBatch("Full", "open", 1);
+  const { orderId } = await joining.createOrderForPayToken(await payToken(batchId, "asha@example.com"));
+  await sendWebhook(orderId, "pay_1");
+  const first = await place();
+  assert.equal(first.paid_until, addMonths(today(), 1));
+
+  await assert.rejects(renewals.startRenewal(randomUUID(), first.id, "11-std-quarterly"), /not in that batch/);
+  await assert.rejects(renewals.startRenewal(first.student_profile_id, first.id, "12-std-monthly"), /Choose a plan/);
+  await renewals.startRenewal(first.student_profile_id, first.id, "11-std-monthly");
+  const token = await renewals.startRenewal(first.student_profile_id, first.id, "11-std-quarterly");
+  assert.equal((await database!.sql`select 1 from join_requests where is_renewal`).length, 1, "changing the plan reuses the open renewal");
+  assert.equal((await joining.listJoinableBatches())[0].seatsLeft, 0);
+
+  const renewal = await joining.createOrderForPayToken(token);
+  await Promise.all([sendWebhook(renewal.orderId, "pay_2"), sendWebhook(renewal.orderId, "pay_2")]);
+  assert.equal((await place()).paid_until, addMonths(first.paid_until, 3));
+  assert.deepEqual(emails.map((e) => e.type), ["enrollment_confirmed", "renewal_confirmed"]);
+});
+
+flow("a student who paid directly is added with what they paid, and their payment link stops working", async () => {
+  const { addMonths } = await import("./plans");
+  const admin = await addAdmin();
+  const batchId = await addBatch("Evening", "approval", 1);
+  await join(batchId, "asha@example.com");
+  const request = await requestFor("asha@example.com");
+  await joining.approveJoinRequest(request.id, admin);
+  const token = emails.find((e) => e.type === "join_request_approved")!.html.match(/\/join\/pay\/([a-f0-9]{64})/)![1];
+  const { orderId } = await joining.createOrderForPayToken(token);
+
+  const student = { studentName: "Asha Rao", email: "Asha@example.com", phone: "9000000001", parentName: "Meera Rao", parentPhone: "9000000002", parentEmail: null, batchId };
+  const pay = { planId: "11-std-yearly", amountInr: 25000, method: "upi" as const, reference: "UTR1", paidOn: today() };
+  await assert.rejects(renewals.addPaidStudent(student, { ...pay, paidOn: "2999-01-01" }, admin, request.id), /future/);
+  await renewals.addPaidStudent(student, pay, admin, request.id);
+  const paid = await requestFor("asha@example.com");
+  assert.deepEqual([paid.status, paid.amount_inr, paid.payment_method], ["enrolled", 25000, "upi"]);
+  assert.equal((await place()).paid_until, addMonths(today(), 12));
+  await assert.rejects(joining.createOrderForPayToken(token), /isn't valid/);
+  await assert.rejects(renewals.addPaidStudent(student, pay, admin), /already in that batch/);
+  await assert.rejects(renewals.addPaidStudent({ ...student, email: "dev@example.com" }, pay, admin), /full/);
+
+  emails = [];
+  await sendWebhook(orderId, "pay_late");
+  assert.deepEqual(emails.map((e) => e.type), ["payment_problem"], "an online payment on top of the direct one is flagged");
+
+  await renewals.recordRenewal((await place()).id, { ...pay, planId: "11-std-monthly", amountInr: 3000 }, admin);
+  assert.equal((await place()).paid_until, addMonths(today(), 13));
+});
+
+flow("fees due lists late, soon and undated students, and leaves out the rest", async () => {
+  const { orderId } = await joining.createOrderForPayToken(await payToken(await addBatch("Evening", "open", 5), "asha@example.com"));
+  await sendWebhook(orderId, "pay_1");
+  const counts = async () => Object.values(await renewals.feesDue()).map((r) => r.length);
+  const due = (d: string | null) => database!.sql`update enrollments set paid_until = ${d}`;
+  assert.deepEqual(await counts(), [0, 0, 0]);
+  await due("2020-01-01");
+  assert.deepEqual(await counts(), [1, 0, 0]);
+  await due(today());
+  assert.deepEqual(await counts(), [0, 1, 0]);
+  await due(null);
+  assert.deepEqual(await counts(), [0, 0, 1]);
+});
+
+flow("a declined request can be reopened, unless the student has asked again", async () => {
+  const batchId = await addBatch("Evening", "approval", 5);
+  await join(batchId, "asha@example.com");
+  const { id } = await requestFor("asha@example.com");
+  await joining.declineJoinRequest(id, "Full");
+  await joining.reopenJoinRequest(id);
+  assert.equal((await requestFor("asha@example.com")).status, "pending");
+  await joining.declineJoinRequest(id, null);
+  await join(batchId, "asha@example.com");
+  await assert.rejects(joining.reopenJoinRequest(id), /newer request/);
 });

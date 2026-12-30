@@ -143,6 +143,7 @@ export async function provisionStudent(input: ProvisionStudentInput): Promise<Pr
       .set({
         status: "active",
         enrolledAt: sql`case when ${enrollments.status} = 'active' then ${enrollments.enrolledAt} else now() end`,
+        paidUntil: sql`case when ${enrollments.status} = 'active' then ${enrollments.paidUntil} end`,
         leftAt: null,
         updatedAt: new Date(),
       })

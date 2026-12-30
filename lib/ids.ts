@@ -23,3 +23,7 @@ export const sameIstDay = (a: Date, b: Date) => istDayStart(a).getTime() === ist
 export const istDateInput = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 export const istTimeInput = (d: Date) =>
   d.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** A stored date with no time ("2027-01-30") as "30 Jan 2027". */
+export const formatDay = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });

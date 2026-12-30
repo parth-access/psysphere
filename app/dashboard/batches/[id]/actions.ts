@@ -92,6 +92,7 @@ export async function enrollStudentAction(formData: FormData) {
           status: "active",
           enrolledAt: new Date(),
           leftAt: null,
+          paidUntil: null,
           updatedAt: new Date(),
         })
         .where(eq(enrollments.id, existingEnrollment.id));

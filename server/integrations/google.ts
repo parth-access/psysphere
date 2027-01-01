@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { google } from "@/server/integrations/googleApis";
 import { db } from "@/db";
 import { googleCredentials } from "@/db/schema/system/googleCredentials";
 import { eq } from "drizzle-orm";

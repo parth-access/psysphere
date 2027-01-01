@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { google } from "@/server/integrations/googleApis";
 import { GOOGLE_TIMEOUT_MS, GoogleIntegrationError, getConnectedClient, hasDriveScope } from "./google";
 
 async function driveConnection() {

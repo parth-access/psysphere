@@ -1,4 +1,5 @@
-import { google, type meet_v2 } from "googleapis";
+import type { meet_v2 } from "googleapis/build/src/apis/meet";
+import { google } from "@/server/integrations/googleApis";
 import { and, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { attendance } from "@/db/schema/academic/attendance";

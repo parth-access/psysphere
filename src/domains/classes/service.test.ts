@@ -30,8 +30,8 @@ before(async () => {
   if (!(await hasLocalPostgres())) return;
   database = await createTestDatabase();
   Object.assign(process.env, { DATABASE_URL: database.url, GOOGLE_CLIENT_ID: "test", GOOGLE_CLIENT_SECRET: "test", GOOGLE_CALENDAR_ACCOUNT: "cal@example.com", APP_URL: "http://localhost:3000" });
-  const { google } = await import("googleapis");
-  google.options({ fetchImplementation: standInGoogle as typeof fetch, retry: false });
+  const { google } = await import("@/server/integrations/googleApis");
+  google._options = { fetchImplementation: standInGoogle as typeof fetch, retry: false };
   classes = await import("./service");
   const { emailService } = await import("../email/service");
   emailService.sendHtmlEmail = async (to, _subject, _html, _from, options) => {
